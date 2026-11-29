@@ -216,7 +216,20 @@ function readKv(f) {
   }
 }
 
-let lastScbHash = readKv(`${SCB_DIR}/info.txt`)?.sha256 || ''
+// LND encrypts every export with a fresh nonce, so the bytes differ on every
+// call even when nothing changed. A "change" is a change of the channel set.
+let lastScbKey = readKv(`${SCB_DIR}/info.txt`)?.channelset || ''
+
+function channelSetKey(points) {
+  const ids = (Array.isArray(points) ? points : [])
+    .map((p) =>
+      typeof p === 'string'
+        ? p
+        : `${p?.funding_txid_str || p?.funding_txid_bytes || ''}:${p?.output_index ?? ''}`,
+    )
+    .sort()
+  return createHash('sha256').update(ids.join(',')).digest('hex')
+}
 
 async function fetchScb() {
   try {
@@ -230,18 +243,19 @@ async function fetchScb() {
     if (!b64) return // no channels yet -> nothing to back up
     const data = Buffer.from(b64, 'base64')
     if (data.length === 0) return
+    const key = channelSetKey(multi?.chan_points)
+    if (key === lastScbKey && existsSync(path(`${SCB_DIR}/channel.backup`))) return
     const hash = createHash('sha256').update(data).digest('hex')
-    if (hash === lastScbHash && existsSync(path(`${SCB_DIR}/channel.backup`))) return
 
     mkdirSync(path(SCB_DIR), { recursive: true, mode: 0o755 })
     const tmp = path(`${SCB_DIR}/.channel.backup.tmp`)
     writeFileSync(tmp, data, { mode: 0o644 })
     renameSync(tmp, path(`${SCB_DIR}/channel.backup`))
-    const info = `sha256=${hash}\nchannels=${channels}\ncreated=${Math.floor(Date.now() / 1000)}\n`
+    const info = `sha256=${hash}\nchannelset=${key}\nchannels=${channels}\ncreated=${Math.floor(Date.now() / 1000)}\n`
     writeFileSync(path(`${SCB_DIR}/.info.txt.tmp`), info, { mode: 0o644 })
     renameSync(path(`${SCB_DIR}/.info.txt.tmp`), path(`${SCB_DIR}/info.txt`))
-    if (lastScbHash) addEvent(`Kanal-Sicherung hat sich geändert (${channels} Kanäle)`)
-    lastScbHash = hash
+    if (lastScbKey) addEvent(`Kanäle haben sich geändert – neue Sicherung (${channels} Kanäle)`)
+    lastScbKey = key
     log(`Neue Kanal-Sicherung von LND (${channels} Kanäle)`)
   } catch (e) {
     status.scbError = e.message

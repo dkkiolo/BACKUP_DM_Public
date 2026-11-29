@@ -1,12 +1,12 @@
 import { IMPOSSIBLE, VersionInfo } from '@start9labs/start-sdk'
 
 export const current = VersionInfo.of({
-  version: '1.3.0:1',
+  version: '1.3.1:1',
   releaseNotes: {
     en_US:
-      'Daily status report as a Nostr DM (Lightning, channels, sync, channel backup) at a time you choose in Settings.',
+      'Fix: the channel backup was copied to the USB stick every minute, because LND encrypts each export differently. A new copy is now made only when the set of channels changes (plus the daily copy).',
     de_DE:
-      'Täglicher Statusbericht per Nostr-DM (Lightning, Kanäle, Synchronisierung, Kanal-Sicherung) zu einer Uhrzeit, die du in den Einstellungen wählst.',
+      'Fehlerbehebung: Die Kanal-Sicherung wurde jede Minute auf den USB-Stick kopiert, weil LND jede Abfrage anders verschlüsselt. Jetzt wird nur noch kopiert, wenn sich die Kanäle ändern (plus die tägliche Kopie).',
   },
   migrations: {
     up: async ({ effects }) => {},
