@@ -1,12 +1,12 @@
 import { IMPOSSIBLE, VersionInfo } from '@start9labs/start-sdk'
 
 export const current = VersionInfo.of({
-  version: '1.2.0:1',
+  version: '1.3.0:1',
   releaseNotes: {
     en_US:
-      'Instead of a full StartOS backup, the app now saves LND\'s channel backup (channel.backup) to a USB stick on the server: immediately when channels change and once a day. LND keeps running. The server helper no longer needs the StartOS password. Every DM now starts with the current Lightning status; the start-up message is gone.',
+      'Daily status report as a Nostr DM (Lightning, channels, sync, channel backup) at a time you choose in Settings.',
     de_DE:
-      'Statt eines kompletten StartOS-Backups sichert die App jetzt LNDs Kanal-Sicherung (channel.backup) auf den USB-Stick am Server: sofort bei jeder Änderung und einmal täglich. LND läuft dabei weiter. Der Server-Helfer braucht kein StartOS-Passwort mehr. Jede DM beginnt jetzt mit dem Zustand von Lightning, die Start-Nachricht entfällt.',
+      'Täglicher Statusbericht per Nostr-DM (Lightning, Kanäle, Synchronisierung, Kanal-Sicherung) zu einer Uhrzeit, die du in den Einstellungen wählst.',
   },
   migrations: {
     up: async ({ effects }) => {},

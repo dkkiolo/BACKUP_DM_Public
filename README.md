@@ -1,6 +1,6 @@
 # LND-Wächter für StartOS
 
-Eine eigene StartOS-App, die deine LND-Kanäle überwacht und dir per **Nostr-DM (NIP-17)** Bescheid gibt, wenn etwas nicht passt. Außerdem legt sie die **Kanal-Sicherung von LND (`channel.backup`) automatisch auf den USB-Stick** am Server: sofort bei jeder Kanal-Änderung und einmal täglich. Jede DM sagt dir gleich in der ersten Zeile, ob bei Lightning alles ok ist.
+Eine eigene StartOS-App, die deine LND-Kanäle überwacht und dir per **Nostr-DM (NIP-17)** Bescheid gibt, wenn etwas nicht passt. Außerdem legt sie die **Kanal-Sicherung von LND (`channel.backup`) automatisch auf den USB-Stick** am Server: sofort bei jeder Kanal-Änderung und einmal täglich. Jede DM sagt dir gleich in der ersten Zeile, ob bei Lightning alles ok ist, und jeden Tag kommt zu deiner Wunsch-Uhrzeit ein Statusbericht.
 
 | Teil | Was es macht | Wo es läuft |
 |---|---|---|

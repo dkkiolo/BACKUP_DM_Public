@@ -91,6 +91,11 @@ export const status = sdk.Action.withoutInput(
     }
 
     lines.push('', '### Nostr', '')
+    lines.push(
+      c?.dailyReportEnabled
+        ? `**Täglicher Statusbericht:** um ${c.dailyReportTime}`
+        : '**Täglicher Statusbericht:** aus',
+    )
     lines.push(`**Empfänger:** ${c?.recipientNpub ? c.recipientNpub : '⚠️ noch nicht eingetragen'}`)
     if (s.lastDm) lines.push(`**Letzte DM:** ${s.lastDm}`)
     if (s.lastDmError) lines.push(`**Letzter DM-Fehler:** \`${s.lastDmError}\``)

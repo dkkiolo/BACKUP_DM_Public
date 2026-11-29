@@ -11,7 +11,7 @@ Solange ein Kanal offline bleibt, kommt in einem einstellbaren Abstand eine Erin
 
 Außerdem legt die App die **Kanal-Sicherung von LND (`channel.backup`)** automatisch auf den USB-Stick am Server: sofort bei jeder Kanal-Änderung und einmal täglich. LND läuft dabei weiter.
 
-Jede Nachricht beginnt mit dem Zustand von Lightning, z. B. **🟢 Lightning: alles ok – 3/3 Kanäle online** oder **🔴 Lightning: 1 von 3 Kanälen offline**. Kommt keine Nachricht, ist alles in Ordnung.
+Jede Nachricht beginnt mit dem Zustand von Lightning, z. B. **🟢 Lightning: alles ok – 3/3 Kanäle online** oder **🔴 Lightning: 1 von 3 Kanälen offline**. Kommt keine Nachricht, ist alles in Ordnung. Zusätzlich bekommst du jeden Tag zu deiner Wunsch-Uhrzeit einen **📋 Statusbericht** (Standard 09:00 Uhr, einstellbar unter **Einstellungen**).
 
 ## Einrichten
 

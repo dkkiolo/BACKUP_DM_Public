@@ -465,11 +465,54 @@ async function loop() {
   setTimeout(loop, intervalMs)
 }
 
+// ---------- daily status report -----------------------------------------
+function todayLocal(d = new Date()) {
+  return d.toLocaleDateString('sv-SE', { timeZone: tz }) // YYYY-MM-DD
+}
+
+function dailyReportText() {
+  const lines = ['📋 Täglicher Statusbericht', '', lightningLine()]
+  if (status.lndOk) {
+    lines.push(`⛓️ Synchron mit der Blockchain: ${status.synced ? 'ja' : 'NEIN'}`)
+    if (status.pending > 0) lines.push(`⏳ Ausstehende Kanäle: ${status.pending}`)
+    for (const c of status.offline || []) lines.push(`   • offline: ${c.name} (${sats(c.capacity)}, seit ${c.since})`)
+  } else if (status.lastError) {
+    lines.push(`Grund: ${status.lastError}`)
+  }
+  if (cfg.scbEnabled !== false) {
+    const b = status.lastBackup
+    if (b && b.state === 'ok') lines.push(`💾 Kanal-Sicherung auf USB: ok – zuletzt ${b.time}`)
+    else if (b) lines.push(`💾 Kanal-Sicherung auf USB: ❌ letzter Versuch ${b.time} fehlgeschlagen – ${b.message}`)
+    else lines.push('💾 Kanal-Sicherung auf USB: noch keine')
+    if (!status.helperOk) lines.push('⚠️ Backup-Helfer auf dem Server meldet sich nicht')
+  }
+  if (status.lastDmError) lines.push(`📨 Letzter DM-Fehler: ${status.lastDmError}`)
+  lines.push('', `Letzte Prüfung: ${status.lastCheck || '–'}`)
+  return lines.join('\n')
+}
+
+async function maybeDailyReport() {
+  if (cfg.dailyReportEnabled === false) return
+  const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(cfg.dailyReportTime || '') ? cfg.dailyReportTime : '09:00'
+  const [hh, mm] = time.split(':').map(Number)
+  const now = new Date()
+  const today = todayLocal(now)
+  if (state.lastReportDay === today) return
+  if (minutesOfDay(now) < hh * 60 + mm) return
+  if (!status.lastCheck && !status.quiet) return // wait for the first check after start
+  state.lastReportDay = today
+  save()
+  await notify(dailyReportText())
+  addEvent('Täglicher Statusbericht gesendet')
+  save()
+}
+
 // Every minute: fetch the channel backup from LND and read the helper's reports
 async function scbLoop() {
   try {
     if (cfg.scbEnabled !== false) await fetchScb()
     await pollHelper()
+    await maybeDailyReport()
   } catch (e) {
     log(`Fehler bei der Kanal-Sicherung: ${e.message}`)
   }
@@ -477,5 +520,5 @@ async function scbLoop() {
 }
 
 writeHostConf()
+await loop() // first channel check, so the report never uses stale data
 await scbLoop()
-loop()

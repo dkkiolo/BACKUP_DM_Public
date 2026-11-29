@@ -64,6 +64,25 @@ export const inputSpec = InputSpec.of({
     units: null,
     placeholder: null,
   }),
+  dailyReportEnabled: Value.toggle({
+    name: 'Täglicher Statusbericht',
+    description:
+      'Einmal am Tag eine DM mit dem Zustand von Lightning (Kanäle, Synchronisierung) und der Kanal-Sicherung.',
+    default: true,
+  }),
+  dailyReportTime: Value.text({
+    name: 'Statusbericht um',
+    description: 'Uhrzeit im Format HH:MM (deutsche Zeit).',
+    required: true,
+    default: '09:00',
+    placeholder: '09:00',
+    patterns: [
+      {
+        regex: '^([01][0-9]|2[0-3]):[0-5][0-9]$',
+        description: 'Format HH:MM, z. B. 09:00',
+      },
+    ],
+  }),
   reminderHours: Value.number({
     name: 'Erinnerung alle … Stunden',
     description:
@@ -153,6 +172,8 @@ export const settings = sdk.Action.withInput(
       intervalMinutes: c.intervalMinutes,
       offlineAfterChecks: c.offlineAfterChecks,
       reminderHours: c.reminderHours,
+      dailyReportEnabled: c.dailyReportEnabled,
+      dailyReportTime: c.dailyReportTime,
       notifyBackOnline: c.notifyBackOnline,
       notifyChannelClosed: c.notifyChannelClosed,
       notifyLndDown: c.notifyLndDown,
@@ -170,6 +191,8 @@ export const settings = sdk.Action.withInput(
       intervalMinutes: input.intervalMinutes,
       offlineAfterChecks: input.offlineAfterChecks,
       reminderHours: input.reminderHours,
+      dailyReportEnabled: input.dailyReportEnabled,
+      dailyReportTime: input.dailyReportTime,
       notifyBackOnline: input.notifyBackOnline,
       notifyChannelClosed: input.notifyChannelClosed,
       notifyLndDown: input.notifyLndDown,

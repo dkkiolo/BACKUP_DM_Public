@@ -11,6 +11,13 @@ const shape = z.looseObject({
   intervalMinutes: z.number().int().min(1).max(1440).catch(15),
   offlineAfterChecks: z.number().int().min(1).max(20).catch(1),
   reminderHours: z.number().int().min(0).max(168).catch(6),
+
+  // Daily status report
+  dailyReportEnabled: z.boolean().catch(true),
+  dailyReportTime: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+    .catch('09:00'),
   notifyBackOnline: z.boolean().catch(true),
   notifyChannelClosed: z.boolean().catch(true),
   notifyLndDown: z.boolean().catch(true),
