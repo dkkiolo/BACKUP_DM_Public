@@ -119,6 +119,11 @@ export const status = sdk.Action.withoutInput(
     lines.push(`**Empfänger:** ${c?.recipientNpub ? c.recipientNpub : '⚠️ noch nicht eingetragen'}`)
     if (s.lastDm) lines.push(`**Letzte DM:** ${s.lastDm}`)
     if (s.lastDmError) lines.push(`**Letzter DM-Fehler:** \`${s.lastDmError}\``)
+    if (s.outbox > 0) {
+      lines.push(
+        `📬 **${s.outbox} Nachricht(en) warten auf Zustellung** – kein Relay hat sie angenommen. Sie werden jede Minute neu gesendet.`,
+      )
+    }
 
     if (s.events.length) {
       lines.push('', '### Letzte Meldungen', '')

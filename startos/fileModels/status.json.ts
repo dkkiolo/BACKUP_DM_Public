@@ -27,6 +27,7 @@ const shape = z.looseObject({
   botNpub: z.string().catch(''),
   lastDm: z.string().catch(''),
   lastDmError: z.string().catch(''),
+  outbox: z.number().catch(0),
   events: z.array(event).catch([]),
 
   // Channel backup

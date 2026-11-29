@@ -72,7 +72,8 @@ export const inputSpec = InputSpec.of({
   }),
   dailyReportTime: Value.text({
     name: 'Statusbericht um',
-    description: 'Uhrzeit im Format HH:MM (deutsche Zeit).',
+    description:
+      'Uhrzeit im Format HH:MM (deutsche Zeit). Eine neue Uhrzeit gilt schon heute, wenn sie noch nicht vorbei ist. Zum sofortigen Testen: Aktion „Statusbericht jetzt senden“.',
     required: true,
     default: '09:00',
     placeholder: '09:00',

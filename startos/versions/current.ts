@@ -1,12 +1,12 @@
 import { IMPOSSIBLE, VersionInfo } from '@start9labs/start-sdk'
 
 export const current = VersionInfo.of({
-  version: '1.4.1:1',
+  version: '1.4.2:1',
   releaseNotes: {
     en_US:
-      'Fix: LND-Wächter keeps running when LND is stopped, so it can report that LND is down. LND only has to be installed now, not running.',
+      'LND-Wächter keeps running when LND is stopped and reports it. A new report time applies the same day; new action "Statusbericht jetzt senden". DMs that no relay accepted are queued and resent every minute (up to 3 days).',
     de_DE:
-      'Fehlerbehebung: LND-Wächter läuft weiter, wenn LND gestoppt wird, und kann genau das melden. LND muss jetzt nur noch installiert sein, nicht laufen.',
+      'LND-Wächter läuft weiter, wenn LND gestoppt wird, und meldet das. Eine neue Uhrzeit für den Statusbericht gilt noch am selben Tag; neue Aktion „Statusbericht jetzt senden“. DMs, die kein Relay angenommen hat, werden zwischengespeichert und jede Minute neu gesendet (bis zu 3 Tage).',
   },
   migrations: {
     up: async ({ effects }) => {},

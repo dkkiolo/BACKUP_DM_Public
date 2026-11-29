@@ -138,6 +138,35 @@ function lightningLine() {
   return `🟢 Lightning: alles ok – ${total}/${total} Kanäle online`
 }
 
+// Sends one DM. Returns true when at least one relay accepted it.
+async function trySend(fullText) {
+  try {
+    const r = await sendDm({
+      secretHex: store.botSecret,
+      recipientNpub: cfg.recipientNpub,
+      relays: cfg.relays || [],
+      text: fullText,
+    })
+    if (r.ok) {
+      status.lastDm = `${fmt()} (${r.relaysOk}/${r.relaysTotal} Relays)`
+      status.lastDmError = r.errors.join('; ')
+      log(`DM gesendet an ${r.relaysOk}/${r.relaysTotal} Relays`)
+      return true
+    }
+    status.lastDmError = `${fmt()}: ${r.errors.join('; ')}`
+    log(`DM fehlgeschlagen: ${r.errors.join('; ')}`)
+  } catch (e) {
+    status.lastDmError = `${fmt()}: ${e.message}`
+    log(`DM fehlgeschlagen: ${e.message}`)
+  }
+  return false
+}
+
+// If no relay accepted a message, it is queued (state.outbox, kept across
+// restarts) and sent again until it gets through - for up to 3 days.
+const OUTBOX_MAX = 50
+const OUTBOX_MAX_AGE_MS = 3 * 24 * 3_600_000
+
 async function notify(text) {
   if (!cfg.recipientNpub) {
     log('Keine npub eingetragen – Nachricht nicht gesendet')
@@ -147,25 +176,31 @@ async function notify(text) {
     log('Kein Bot-Schlüssel – Nachricht nicht gesendet')
     return
   }
-  try {
-    const r = await sendDm({
-      secretHex: store.botSecret,
-      recipientNpub: cfg.recipientNpub,
-      relays: cfg.relays || [],
-      text: `${text}\n🕒 ${fmt()}`,
-    })
-    if (r.ok) {
-      status.lastDm = `${fmt()} (${r.relaysOk}/${r.relaysTotal} Relays)`
-      status.lastDmError = r.errors.join('; ')
-      log(`DM gesendet an ${r.relaysOk}/${r.relaysTotal} Relays`)
-    } else {
-      status.lastDmError = `${fmt()}: ${r.errors.join('; ')}`
-      log(`DM fehlgeschlagen: ${r.errors.join('; ')}`)
-    }
-  } catch (e) {
-    status.lastDmError = `${fmt()}: ${e.message}`
-    log(`DM fehlgeschlagen: ${e.message}`)
+  const full = `${text}\n🕒 ${fmt()}`
+  // Keep the order: while older messages are still waiting, queue this one too
+  if ((state.outbox || []).length === 0 && (await trySend(full))) return
+  state.outbox = [...(state.outbox || []), { text: full, since: Date.now(), tries: 1 }].slice(-OUTBOX_MAX)
+  status.outbox = state.outbox.length
+  log(`Nachricht in die Warteschlange gelegt (${state.outbox.length} wartend)`)
+  save()
+}
+
+async function retryOutbox() {
+  const queue = state.outbox || []
+  if (queue.length === 0 || !cfg.recipientNpub || !store.botSecret) return
+  const now = Date.now()
+  const fresh = queue.filter((m) => now - m.since < OUTBOX_MAX_AGE_MS)
+  if (fresh.length < queue.length) addEvent(`${queue.length - fresh.length} Nachricht(en) nach 3 Tagen ohne Zustellung verworfen`)
+  while (fresh.length) {
+    const m = fresh[0]
+    m.tries = (m.tries || 1) + 1
+    const ok = await trySend(`📬 Nachgereicht (konnte vorher nicht zugestellt werden):\n\n${m.text}`)
+    if (!ok) break // relays still unreachable - try again next minute
+    fresh.shift()
   }
+  state.outbox = fresh
+  status.outbox = fresh.length
+  save()
 }
 
 // ---------- channel backup: LND -> volume -> server helper -> USB -------
@@ -559,26 +594,50 @@ function dailyReportText() {
   return lines.join('\n')
 }
 
+async function sendReport(why) {
+  await notify(dailyReportText())
+  addEvent(why)
+  save()
+}
+
 async function maybeDailyReport() {
+  // "Statusbericht jetzt senden" (action) -> reportRequest.json
+  const req = Number(readJson('reportRequest.json', {})?.requestedAt) || 0
+  if (req && req !== state.lastReportRequest) {
+    state.lastReportRequest = req
+    save()
+    if (Date.now() - req < 24 * 3_600_000) await sendReport('Statusbericht auf Knopfdruck gesendet')
+  }
+
   if (cfg.dailyReportEnabled === false) return
   const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(cfg.dailyReportTime || '') ? cfg.dailyReportTime : '09:00'
   const [hh, mm] = time.split(':').map(Number)
   const now = new Date()
   const today = todayLocal(now)
+
+  // Time changed in the settings: the new time applies today already,
+  // as long as it is still ahead; a time already past starts tomorrow.
+  if (state.reportTime !== time) {
+    if (state.reportTime !== undefined) {
+      state.lastReportDay = minutesOfDay(now) < hh * 60 + mm ? '' : today
+    }
+    state.reportTime = time
+    save()
+  }
+
   if (state.lastReportDay === today) return
   if (minutesOfDay(now) < hh * 60 + mm) return
   if (!status.lastCheck && !status.quiet) return // wait for the first check after start
   state.lastReportDay = today
   save()
-  await notify(dailyReportText())
-  addEvent('Täglicher Statusbericht gesendet')
-  save()
+  await sendReport('Täglicher Statusbericht gesendet')
 }
 
 // Every minute: fetch the channel backup from LND and read the helper's reports
 async function scbLoop() {
   try {
     if (cfg.scbEnabled !== false) await fetchScb()
+    await retryOutbox()
     await pollHelper()
     await maybeDailyReport()
   } catch (e) {

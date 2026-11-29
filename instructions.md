@@ -27,6 +27,7 @@ Dein Nostr-Client muss NIP-17-Nachrichten anzeigen können (z. B. Amethyst oder 
 - **Einstellungen**: npub, Relays, Prüfintervall, wann gemeldet wird, Erinnerungen und Ruhezeit. Nach dem Speichern startet die App neu und übernimmt alles.
 - **Status anzeigen**: letzte Prüfung, Kanäle, die offline sind, letzte Meldungen und die npub des Bots.
 - **Test-DM senden**: schickt sofort eine Test-Nachricht.
+- **Statusbericht jetzt senden**: schickt sofort den Statusbericht.
 - **StartOS-Backup (täglich)**: vollständiges StartOS-Backup (z. B. LND mit Wallet und Kanälen) zur eingestellten Uhrzeit.
 - **StartOS-Backup jetzt starten**: startet es sofort.
 - **Kanal-Sicherung (USB)**: an/aus, sofort bei Änderung, tägliche Uhrzeit, welcher USB-Stick, wie viele alte Kopien.
@@ -37,6 +38,10 @@ Dein Nostr-Client muss NIP-17-Nachrichten anzeigen können (z. B. Amethyst oder 
 Eine App kommt nicht an USB-Sticks. Dafür installierst du **einmal** den kleinen **Backup-Helfer** auf dem Server (Anleitung im Repository im Ordner `server-helfer`). Danach stellst du alles hier in der App ein. Unter **Status anzeigen** siehst du, ob der Helfer aktiv ist und welche USB-Sticks er gefunden hat.
 
 Auf dem Stick liegt im Ordner `LND-Kanal-Sicherung` immer die neueste `channel.backup` plus ältere Stände. Zusammen mit deinen 24 Wörtern kannst du damit dein Guthaben wiederherstellen.
+
+## Wenn Nachrichten nicht ankommen
+
+Nimmt kein einziges Relay eine Nachricht an (z. B. Internet weg), wird sie zwischengespeichert und jede Minute neu gesendet, bis zu 3 Tage lang. Sie kommt dann mit dem Hinweis „📬 Nachgereicht“. Unter **Status anzeigen** siehst du, ob gerade Nachrichten warten.
 
 ## Datenschutz
 
