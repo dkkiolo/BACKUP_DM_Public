@@ -4,6 +4,11 @@ import { sdk } from '../sdk'
 
 const { InputSpec, Value } = sdk
 
+const knownPackages = ['lnd', 'ride-the-lightning', 'lnd-waechter'] as const
+type KnownPackage = (typeof knownPackages)[number]
+const isKnownPackage = (p: string): p is KnownPackage =>
+  (knownPackages as readonly string[]).includes(p)
+
 const targetSelect = Value.dynamicSelect(async ({ effects }) => {
   const targets = (await statusJson.read((s) => s.backupTargets).once()) ?? []
   const values: Record<string, string> = {
@@ -98,7 +103,7 @@ export const backupSettings = sdk.Action.withInput(
       backupEnabled: c.backupEnabled,
       backupTime: c.backupTime,
       backupAll: c.backupAll,
-      backupPackages: c.backupPackages,
+      backupPackages: c.backupPackages.filter(isKnownPackage),
       backupTarget: c.backupTarget,
       backupMaxWaitMinutes: c.backupMaxWaitMinutes,
     }
