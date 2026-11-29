@@ -83,12 +83,6 @@ export const main = sdk.setupMain(async ({ effects }) => {
             message: 'Erste Prüfung läuft …',
           }
         }
-        if (s.sosRunning) {
-          return {
-            result: 'success' as const,
-            message: 'StartOS-Backup läuft – Kanal-Prüfung pausiert',
-          }
-        }
         if (s.quiet) {
           return {
             result: 'success' as const,

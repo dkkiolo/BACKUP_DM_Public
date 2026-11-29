@@ -1,17 +1,13 @@
 # LND-Wächter
 
 LND-Wächter prüft deinen LND-Node in festen Abständen und schickt dir eine verschlüsselte Nostr-Direktnachricht (NIP-17), wenn
-
-- ein Kanal offline geht 🔴
-- ein Kanal wieder online ist 🟢
+- ein Kanal offline geht 🔴 oder wieder online ist 🟢
 - ein Kanal verschwindet (z. B. geschlossen wurde) ⚠️
 - LND nicht mehr antwortet 🚨
 
-Solange ein Kanal offline bleibt, kommt in einem einstellbaren Abstand eine Erinnerung ⏰.
+Jede Nachricht beginnt mit dem Zustand von Lightning, z. B. **🟢 Lightning: alles ok – 3/3 Kanäle online**. Kommt keine Nachricht, ist alles in Ordnung. Dazu kommt jeden Tag ein **📋 Statusbericht** zu deiner Wunsch-Uhrzeit.
 
-Außerdem legt die App die **Kanal-Sicherung von LND (`channel.backup`)** automatisch auf den USB-Stick am Server: sofort bei jeder Kanal-Änderung und einmal täglich. LND läuft dabei weiter.
-
-Jede Nachricht beginnt mit dem Zustand von Lightning, z. B. **🟢 Lightning: alles ok – 3/3 Kanäle online** oder **🔴 Lightning: 1 von 3 Kanälen offline**. Kommt keine Nachricht, ist alles in Ordnung. Zusätzlich bekommst du jeden Tag zu deiner Wunsch-Uhrzeit einen **📋 Statusbericht** (Standard 09:00 Uhr, einstellbar unter **Einstellungen**).
+Außerdem schickt dir die App die **Kanal-Sicherung (`channel.backup`)** als verschlüsselte DM: sofort bei jeder Kanal-Änderung und täglich. So liegt sie automatisch außer Haus.
 
 ## Einrichten
 
@@ -24,20 +20,19 @@ Dein Nostr-Client muss NIP-17-Nachrichten anzeigen können (z. B. Amethyst oder 
 
 ## Aktionen
 
-- **Einstellungen**: npub, Relays, Prüfintervall, wann gemeldet wird, Erinnerungen und Ruhezeit. Nach dem Speichern startet die App neu und übernimmt alles.
-- **Status anzeigen**: letzte Prüfung, Kanäle, die offline sind, letzte Meldungen und die npub des Bots.
+- **Einstellungen**: npub, Relays, Prüfintervall, Benachrichtigungen, Statusbericht, Kanal-Sicherung per DM, Erinnerung an das StartOS-Backup, Ruhezeit.
+- **Status anzeigen**: letzte Prüfung, Kanäle, die offline sind, Kanal-Sicherung, letzte Meldungen und die npub des Bots.
 - **Test-DM senden**: schickt sofort eine Test-Nachricht.
 - **Statusbericht jetzt senden**: schickt sofort den Statusbericht.
-- **StartOS-Backup (täglich)**: vollständiges StartOS-Backup (z. B. LND mit Wallet und Kanälen) zur eingestellten Uhrzeit.
-- **StartOS-Backup jetzt starten**: startet es sofort.
-- **Kanal-Sicherung (USB)**: an/aus, sofort bei Änderung, tägliche Uhrzeit, welcher USB-Stick, wie viele alte Kopien.
-- **Kanal-Sicherung jetzt speichern**: kopiert sofort auf den Stick.
+- **Kanal-Sicherung jetzt senden**: schickt sofort die aktuelle Kanal-Sicherung.
 
-## Kanal-Sicherung auf USB
+## Kanal-Sicherung im Ernstfall
 
-Eine App kommt nicht an USB-Sticks. Dafür installierst du **einmal** den kleinen **Backup-Helfer** auf dem Server (Anleitung im Repository im Ordner `server-helfer`). Danach stellst du alles hier in der App ein. Unter **Status anzeigen** siehst du, ob der Helfer aktiv ist und welche USB-Sticks er gefunden hat.
+Die DM enthält einen Zeichenblock. Er ist mit deinem LND-Wallet verschlüsselt und nur zusammen mit deinen **24 Wörtern** nutzbar. Im Ernstfall kopierst du den Block aus der **neuesten** DM in LND → Aktionen → **Kanäle aus Datei wiederherstellen**. Deine Kanal-Partner schließen dann die Kanäle, und dein Guthaben kommt on-chain zurück.
 
-Auf dem Stick liegt im Ordner `LND-Kanal-Sicherung` immer die neueste `channel.backup` plus ältere Stände. Zusammen mit deinen 24 Wörtern kannst du damit dein Guthaben wiederherstellen.
+## StartOS-Backup
+
+Ein komplettes Backup von LND (mit Wallet) machst du in StartOS unter **System → Backups → Backup erstellen**, z. B. auf einen USB-Stick. Eine App kann das nicht selbst starten. Der Tagesbericht erinnert dich daran (Abstand in den Einstellungen).
 
 ## Wenn Nachrichten nicht ankommen
 

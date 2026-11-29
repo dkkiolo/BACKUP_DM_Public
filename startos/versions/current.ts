@@ -1,12 +1,12 @@
 import { IMPOSSIBLE, VersionInfo } from '@start9labs/start-sdk'
 
 export const current = VersionInfo.of({
-  version: '1.5.0:1',
+  version: '2.0.0:1',
   releaseNotes: {
     en_US:
-      'Free space on the USB stick in every backup DM, in the daily report and under Status, with a warning when it runs low. With server helper v5: the StartOS backup result is read from the notification level (no more false "failed"), and the oldest channel backups are deleted automatically when the stick is full.',
+      'Everything inside the app, no server helper any more. The channel backup (channel.backup) now arrives as an encrypted Nostr DM: immediately when channels change, daily after the status report and on request. The daily report reminds you to make a full StartOS backup. The server helper is no longer needed and can stay uninstalled.',
     de_DE:
-      'Freier Platz auf dem USB-Stick in jeder Backup-DM, im Tagesbericht und unter Status, mit Warnung wenn er knapp wird. Mit Server-Helfer v5: Das Ergebnis des StartOS-Backups wird aus der Meldung von StartOS gelesen (kein falsches „fehlgeschlagen“ mehr), und bei vollem Stick werden die ältesten Kanal-Sicherungen automatisch gelöscht.',
+      'Alles in der App, kein Server-Helfer mehr. Die Kanal-Sicherung (channel.backup) kommt jetzt als verschlüsselte Nostr-DM: sofort bei Kanal-Änderungen, täglich nach dem Statusbericht und auf Knopfdruck. Der Tagesbericht erinnert dich an ein komplettes StartOS-Backup. Der Server-Helfer wird nicht mehr gebraucht.',
   },
   migrations: {
     up: async ({ effects }) => {},

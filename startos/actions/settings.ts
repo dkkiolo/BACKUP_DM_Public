@@ -84,6 +84,35 @@ export const inputSpec = InputSpec.of({
       },
     ],
   }),
+  scbNostr: Value.toggle({
+    name: 'Kanal-Sicherung per Nostr-DM',
+    description:
+      'Schickt dir die Kanal-Sicherung (channel.backup) als verschlüsselte DM. So liegt sie automatisch außer Haus. Nur mit deinem LND-Wallet (24 Wörter) nutzbar.',
+    default: true,
+  }),
+  scbNostrOnChange: Value.toggle({
+    name: 'Sofort senden, wenn sich die Kanäle ändern',
+    description: 'Empfohlen: Wird ein Kanal geöffnet oder geschlossen, kommt die neue Sicherung innerhalb weniger Minuten.',
+    default: true,
+  }),
+  scbNostrDaily: Value.toggle({
+    name: 'Zusätzlich täglich senden',
+    description: 'Einmal am Tag, direkt nach dem Statusbericht.',
+    default: true,
+  }),
+  startosReminderDays: Value.number({
+    name: 'Erinnerung an StartOS-Backup alle … Tage',
+    description:
+      'Der Tagesbericht erinnert dich in diesem Abstand daran, in StartOS ein komplettes Backup (mit Wallet) zu machen. 0 = keine Erinnerung.',
+    required: true,
+    default: 7,
+    min: 0,
+    max: 90,
+    step: 1,
+    integer: true,
+    units: 'Tage',
+    placeholder: null,
+  }),
   reminderHours: Value.number({
     name: 'Erinnerung alle … Stunden',
     description:
@@ -113,9 +142,9 @@ export const inputSpec = InputSpec.of({
     default: true,
   }),
   quietEnabled: Value.toggle({
-    name: 'Zusätzliche Ruhezeit verwenden',
+    name: 'Ruhezeit verwenden',
     description:
-      'In der Ruhezeit wird nicht geprüft. Während eines Backups über die App pausiert die Prüfung automatisch – die Ruhezeit brauchst du nur für Backups, die du anders startest.',
+      'In der Ruhezeit wird nicht geprüft – z. B. während du ein StartOS-Backup machst, bei dem LND kurz gestoppt wird.',
     default: false,
   }),
   quietStart: Value.text({
@@ -173,6 +202,10 @@ export const settings = sdk.Action.withInput(
       intervalMinutes: c.intervalMinutes,
       offlineAfterChecks: c.offlineAfterChecks,
       reminderHours: c.reminderHours,
+      scbNostr: c.scbNostr,
+      scbNostrOnChange: c.scbNostrOnChange,
+      scbNostrDaily: c.scbNostrDaily,
+      startosReminderDays: c.startosReminderDays,
       dailyReportEnabled: c.dailyReportEnabled,
       dailyReportTime: c.dailyReportTime,
       notifyBackOnline: c.notifyBackOnline,
@@ -192,6 +225,10 @@ export const settings = sdk.Action.withInput(
       intervalMinutes: input.intervalMinutes,
       offlineAfterChecks: input.offlineAfterChecks,
       reminderHours: input.reminderHours,
+      scbNostr: input.scbNostr,
+      scbNostrOnChange: input.scbNostrOnChange,
+      scbNostrDaily: input.scbNostrDaily,
+      startosReminderDays: input.startosReminderDays,
       dailyReportEnabled: input.dailyReportEnabled,
       dailyReportTime: input.dailyReportTime,
       notifyBackOnline: input.notifyBackOnline,

@@ -22,34 +22,13 @@ const shape = z.looseObject({
   notifyChannelClosed: z.boolean().catch(true),
   notifyLndDown: z.boolean().catch(true),
 
-  // Channel backup (channel.backup) to a USB stick, copied by server-helfer/
-  scbEnabled: z.boolean().catch(true),
-  scbOnChange: z.boolean().catch(true),
-  scbTime: z
-    .string()
-    .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
-    .catch('04:00'),
-  scbTarget: z
-    .string()
-    .regex(/^(auto|[A-Za-z0-9-]{1,64})$/)
-    .catch('auto'),
-  scbKeep: z.number().int().min(1).max(365).catch(30),
+  // Channel backup (channel.backup) sent as encrypted Nostr DM
+  scbNostr: z.boolean().catch(true),
+  scbNostrOnChange: z.boolean().catch(true),
+  scbNostrDaily: z.boolean().catch(true),
 
-  // Daily full StartOS backup (e.g. LND), started by server-helfer/
-  sosEnabled: z.boolean().catch(false),
-  sosTime: z
-    .string()
-    .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
-    .catch('03:30'),
-  sosAll: z.boolean().catch(false),
-  sosPackages: z
-    .array(z.string().regex(/^[a-z0-9-]+$/))
-    .catch(['lnd']),
-  sosTarget: z
-    .string()
-    .regex(/^(auto|(disk|cifs)-[A-Za-z0-9/_.:-]{1,100})$/)
-    .catch('auto'),
-  sosMaxWaitMinutes: z.number().int().min(10).max(1440).catch(120),
+  // Reminder in the daily report to make a full StartOS backup (0 = off)
+  startosReminderDays: z.number().int().min(0).max(90).catch(7),
 
   // Manual quiet window (e.g. while a StartOS backup stops LND)
   quietEnabled: z.boolean().catch(false),

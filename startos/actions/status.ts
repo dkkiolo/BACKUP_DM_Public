@@ -59,63 +59,21 @@ export const status = sdk.Action.withoutInput(
       }
     }
 
-    if (s.usbTotal > 0 && s.usbFree >= 0) {
-      const gb = (b: number) => `${(b / 1024 ** 3).toLocaleString('de-DE', { maximumFractionDigits: 1 })} GB`
+    lines.push('', '### Kanal-Sicherung per Nostr', '')
+    if (c?.scbNostr !== false) {
       lines.push(
-        '',
-        `💽 **USB-Stick${s.usbName ? ` ${s.usbName}` : ''}:** ${gb(s.usbFree)} frei von ${gb(s.usbTotal)} (${Math.round((s.usbFree / s.usbTotal) * 100)} %)${s.usbAt ? ` · gemessen ${s.usbAt}` : ''}`,
-      )
-    }
-    lines.push('', '### StartOS-Backup (täglich)', '')
-    if (c?.sosEnabled) {
-      lines.push(
-        `**An** · täglich um ${c.sosTime} · **Dienste:** ${c.sosAll ? 'alle' : c.sosPackages.join(', ')} · **Ziel:** ${c.sosTarget === 'auto' ? 'automatisch (USB)' : c.sosTarget}`,
+        `**An** · ${c?.scbNostrOnChange !== false ? 'sofort bei jeder Kanal-Änderung' : ''}${c?.scbNostrOnChange !== false && c?.scbNostrDaily !== false ? ' und ' : ''}${c?.scbNostrDaily !== false ? 'täglich nach dem Statusbericht' : ''}`,
       )
     } else {
-      lines.push('Tägliches StartOS-Backup ist **aus** (Aktion *StartOS-Backup (täglich)*).')
+      lines.push('Kanal-Sicherung per Nostr ist **aus** (Aktion *Einstellungen*).')
     }
-    if (s.sosRunning) lines.push('⏳ **Gerade läuft ein StartOS-Backup** – die Kanal-Prüfung pausiert.')
-    if (s.lastSos) {
-      const icon = s.lastSos.state === 'ok' ? '✅' : s.lastSos.state === 'error' ? '❌' : '⚠️'
-      lines.push(
-        `**Letztes StartOS-Backup:** ${icon} ${s.lastSos.time}${s.lastSos.minutes ? ` (${s.lastSos.minutes} min)` : ''} – ${s.lastSos.message}`,
-      )
-    }
-    if (s.helperOk && !s.helperHasPassword) {
-      lines.push('⚠️ Im Backup-Helfer ist **kein StartOS-Passwort** hinterlegt – ohne das klappt das StartOS-Backup nicht.')
-    }
-    if (s.sosTargets.length) lines.push(`**Gefundene Backup-Ziele:** ${s.sosTargets.join(', ')}`)
-
-    lines.push('', '### Kanal-Sicherung (USB)', '')
-    if (c?.scbEnabled) {
-      lines.push(
-        `**An** · ${c.scbOnChange ? 'sofort bei jeder Änderung und ' : ''}täglich um ${c.scbTime} · **Stick:** ${c.scbTarget === 'auto' ? 'automatisch' : c.scbTarget}`,
-      )
-    } else {
-      lines.push('Kanal-Sicherung ist **aus** (Aktion *Kanal-Sicherung (USB)*).')
-    }
-    if (s.scbFetched) {
-      lines.push(`**Von LND geholt:** ${s.scbFetched} (${s.scbChannels} Kanäle)`)
-    }
+    if (s.scbFetched) lines.push(`**Von LND geholt:** ${s.scbFetched} (${s.scbChannels} Kanäle)`)
+    if (s.scbSent) lines.push(`**Zuletzt gesendet:** ${s.scbSent}`)
     if (s.scbError) lines.push(`**Fehler beim Holen:** \`${s.scbError}\``)
-    if (s.lastBackup) {
-      const icon = s.lastBackup.state === 'ok' ? '✅' : '❌'
-      lines.push(
-        `**Zuletzt auf USB:** ${icon} ${s.lastBackup.time} – ${s.lastBackup.message}${s.lastBackup.file ? ` (\`${s.lastBackup.file}\`)` : ''}`,
-      )
-    }
     lines.push(
-      s.helperOk
-        ? `**Backup-Helfer auf dem Server:** ✅ aktiv (zuletzt ${s.helperLastSeen})`
-        : `**Backup-Helfer auf dem Server:** ❌ ${s.helperLastSeen ? `zuletzt gesehen ${s.helperLastSeen}` : 'noch nie gemeldet – bitte installieren (siehe Anleitung)'}`,
+      '',
+      '_Komplettes StartOS-Backup (mit Wallet): StartOS → System → Backups → Backup erstellen. Die App erinnert dich im Tagesbericht daran._',
     )
-    if (s.usbDevices.length) {
-      lines.push(
-        `**Gefundene USB-Sticks:** ${s.usbDevices.map((d) => `${d.label || 'ohne Namen'} (${d.size}, ${d.fstype})`).join(', ')}`,
-      )
-    } else if (s.helperOk) {
-      lines.push('**Gefundene USB-Sticks:** keiner – steckt der Stick im Server?')
-    }
 
     lines.push('', '### Nostr', '')
     lines.push(

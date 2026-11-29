@@ -9,11 +9,11 @@ export const scbNow = sdk.Action.withoutInput(
 
   // metadata
   async ({ effects }) => ({
-    name: 'Kanal-Sicherung jetzt speichern',
+    name: 'Kanal-Sicherung jetzt senden',
     description:
-      'Kopiert die aktuelle Kanal-Sicherung sofort auf den USB-Stick. Das Ergebnis kommt per DM.',
+      'Schickt dir sofort die aktuelle Kanal-Sicherung (channel.backup) als verschlüsselte Nostr-DM',
     warning: null,
-    allowedStatuses: 'any',
+    allowedStatuses: 'only-running',
     group: 'Kanal-Sicherung',
     visibility: 'enabled',
   }),
@@ -22,23 +22,20 @@ export const scbNow = sdk.Action.withoutInput(
   async ({ effects }): Promise<T.ActionResult & { version: '1' }> => {
     const s = await statusJson.read().once()
     await scbRequestJson.merge(effects, { requestedAt: Date.now() })
-
     const lines: string[] = []
-    lines.push(
-      s?.helperOk
-        ? '✅ Der Backup-Helfer auf dem Server kopiert die Sicherung innerhalb von einer Minute auf den USB-Stick.'
-        : '⚠️ **Der Backup-Helfer auf dem Server hat sich noch nicht gemeldet.** Ohne ihn wird nichts auf den Stick kopiert. Installiere ihn einmal wie in der Anleitung beschrieben – danach passiert das automatisch.',
-    )
     if (!s?.scbFetched) {
       lines.push(
-        '',
-        '⚠️ Die App hat von LND noch keine Kanal-Sicherung bekommen. Läuft LND, und ist die App gestartet?',
+        '⚠️ Die App hat von LND noch keine Kanal-Sicherung bekommen. Läuft LND? Sobald LND antwortet, wird sie gesendet.',
       )
     } else {
-      lines.push('', `**Aktuelle Sicherung:** ${s.scbChannels} Kanäle, von LND geholt ${s.scbFetched}`)
+      lines.push(
+        `Die Kanal-Sicherung (${s.scbChannels} Kanäle) kommt innerhalb von einer Minute per Nostr-DM.`,
+      )
     }
-    lines.push('', 'Das Ergebnis bekommst du per Nostr-DM und unter **Status anzeigen**.')
-
+    lines.push(
+      '',
+      'Im Notfall: den Zeichenblock aus der **neuesten** DM in LND → Aktionen → **Kanäle aus Datei wiederherstellen** einfügen. Die Datei ist nur mit deinem LND-Wallet (24 Wörter) nutzbar.',
+    )
     return {
       version: '1' as const,
       title: 'Kanal-Sicherung angefordert',

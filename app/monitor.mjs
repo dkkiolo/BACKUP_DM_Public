@@ -203,68 +203,14 @@ async function retryOutbox() {
   save()
 }
 
-// ---------- channel backup: LND -> volume -> server helper -> USB -------
+// ---------- channel backup via Nostr DM ----------------------------------
 // The app fetches LND's multi-channel backup (same content as channel.backup)
-// over REST with the read-only macaroon and stores it in this volume.
-// The helper (server-helfer/helfer.sh) runs on the StartOS host, finds this
-// volume by the marker file, copies kanal-sicherung/channel.backup to the USB
-// stick and reports back. Plain key=value files only, nothing is executed.
-const MARKER = '.lnd-waechter-volume'
-const HOST_CONF = 'backup-host.conf'
-const HOST_STATUS = 'host-status.txt'
-const BACKUP_RESULT = 'backup-result.txt'
-const SOS_RESULT = 'startos-backup-result.txt'
-const LOW_SPACE_MIN_B = 3 * 1024 ** 3 // warn below 3 GB free ...
-const LOW_SPACE_PCT = 10 // ... or below 10 %
-
-const gb = (b) => `${(b / 1024 ** 3).toLocaleString('de-DE', { maximumFractionDigits: 1 })} GB`
-
-// "💽 USB-Stick SANDISK: 31,2 GB frei von 57,7 GB" - or null when unknown
-function usbLine() {
-  const free = Number(status.usbFree)
-  const total = Number(status.usbTotal)
-  if (!(total > 0) || !(free >= 0)) return null
-  const pct = Math.round((free / total) * 100)
-  const low = isLowSpace()
-  return `${low ? '⚠️' : '💽'} USB-Stick${status.usbName ? ` ${status.usbName}` : ''}: ${gb(free)} frei von ${gb(total)} (${pct} %)${low ? ' – wird knapp!' : ''}`
-}
-
-function isLowSpace() {
-  const free = Number(status.usbFree)
-  const total = Number(status.usbTotal)
-  if (!(total > 0) || !(free >= 0)) return false
-  return free < Math.max(LOW_SPACE_MIN_B, (total * LOW_SPACE_PCT) / 100)
-}
-const AFTER_SOS_PAUSE_S = 10 * 60
+// over REST with the read-only macaroon, keeps a copy in its own volume and
+// sends it to the owner as an encrypted Nostr DM: when the set of channels
+// changes, once a day and on request. In an emergency the base64 text goes
+// straight into LND's "Restore Channels from File" action.
 const SCB_DIR = 'kanal-sicherung'
-const HELPER_STALE_S = 15 * 60
-const startedAt = Date.now() / 1000
-
-function writeHostConf() {
-  const lines = [
-    '# Geschrieben von LND-Waechter - nicht von Hand aendern',
-    `enabled=${cfg.scbEnabled === false ? 'false' : 'true'}`,
-    `onchange=${cfg.scbOnChange === false ? 'false' : 'true'}`,
-    `time=${/^([01]\d|2[0-3]):[0-5]\d$/.test(cfg.scbTime || '') ? cfg.scbTime : '04:00'}`,
-    `timezone=${/^[A-Za-z0-9_+/-]{1,40}$/.test(tz) ? tz : 'Europe/Berlin'}`,
-    `target=${/^(auto|[A-Za-z0-9-]{1,64})$/.test(cfg.scbTarget || '') ? cfg.scbTarget : 'auto'}`,
-    `keep=${Math.max(1, Math.min(365, Number(cfg.scbKeep) || 30))}`,
-    `sos_enabled=${cfg.sosEnabled ? 'true' : 'false'}`,
-    `sos_time=${/^([01]\d|2[0-3]):[0-5]\d$/.test(cfg.sosTime || '') ? cfg.sosTime : '03:30'}`,
-    `sos_packages=${cfg.sosAll ? '' : (cfg.sosPackages || ['lnd']).filter((p) => /^[a-z0-9-]+$/.test(p)).join(',')}`,
-    `sos_target=${/^(auto|(disk|cifs)-[A-Za-z0-9/_.:-]{1,100})$/.test(cfg.sosTarget || '') ? cfg.sosTarget : 'auto'}`,
-    `sos_maxwait=${Math.max(10, Math.min(1440, Number(cfg.sosMaxWaitMinutes) || 120))}`,
-    '',
-  ]
-  try {
-    const tmp = path(`.${HOST_CONF}.tmp`)
-    writeFileSync(tmp, lines.join('\n'), { mode: 0o644 })
-    renameSync(tmp, path(HOST_CONF))
-    writeFileSync(path(MARKER), `lnd-waechter\n${new Date().toISOString()}\n`, { mode: 0o644 })
-  } catch (e) {
-    log(`Konnte Einstellungen fuer den Helfer nicht schreiben: ${e.message}`)
-  }
-}
+const SCB_CHUNK = 60_000 // NIP-44 allows ~64 KB of text per message
 
 function readKv(f) {
   try {
@@ -281,7 +227,9 @@ function readKv(f) {
 
 // LND encrypts every export with a fresh nonce, so the bytes differ on every
 // call even when nothing changed. A "change" is a change of the channel set.
-let lastScbKey = readKv(`${SCB_DIR}/info.txt`)?.channelset || ''
+let scbKey = readKv(`${SCB_DIR}/info.txt`)?.channelset || ''
+let scbB64 = ''
+let scbChannels = 0
 
 function channelSetKey(points) {
   const ids = (Array.isArray(points) ? points : [])
@@ -299,155 +247,104 @@ async function fetchScb() {
     const res = await lnd('/v1/channels/backup')
     const multi = res?.multi_chan_backup
     const b64 = multi?.multi_chan_backup
-    const channels = Array.isArray(multi?.chan_points) ? multi.chan_points.length : 0
-    status.scbChannels = channels
+    scbChannels = Array.isArray(multi?.chan_points) ? multi.chan_points.length : 0
+    status.scbChannels = scbChannels
     status.scbFetched = fmt()
     status.scbError = ''
     if (!b64) return // no channels yet -> nothing to back up
     const data = Buffer.from(b64, 'base64')
     if (data.length === 0) return
+    scbB64 = data.toString('base64')
     const key = channelSetKey(multi?.chan_points)
-    if (key === lastScbKey && existsSync(path(`${SCB_DIR}/channel.backup`))) return
-    const hash = createHash('sha256').update(data).digest('hex')
+    if (key === scbKey && existsSync(path(`${SCB_DIR}/channel.backup`))) return
 
     mkdirSync(path(SCB_DIR), { recursive: true, mode: 0o755 })
     const tmp = path(`${SCB_DIR}/.channel.backup.tmp`)
     writeFileSync(tmp, data, { mode: 0o644 })
     renameSync(tmp, path(`${SCB_DIR}/channel.backup`))
-    const info = `sha256=${hash}\nchannelset=${key}\nchannels=${channels}\ncreated=${Math.floor(Date.now() / 1000)}\n`
-    writeFileSync(path(`${SCB_DIR}/.info.txt.tmp`), info, { mode: 0o644 })
+    const hash = createHash('sha256').update(data).digest('hex')
+    writeFileSync(
+      path(`${SCB_DIR}/.info.txt.tmp`),
+      `sha256=${hash}\nchannelset=${key}\nchannels=${scbChannels}\ncreated=${Math.floor(Date.now() / 1000)}\n`,
+      { mode: 0o644 },
+    )
     renameSync(path(`${SCB_DIR}/.info.txt.tmp`), path(`${SCB_DIR}/info.txt`))
-    if (lastScbKey) addEvent(`Kanäle haben sich geändert – neue Sicherung (${channels} Kanäle)`)
-    lastScbKey = key
-    log(`Neue Kanal-Sicherung von LND (${channels} Kanäle)`)
+    if (scbKey) addEvent(`Kanäle haben sich geändert – neue Sicherung (${scbChannels} Kanäle)`)
+    scbKey = key
+    log(`Neue Kanal-Sicherung von LND (${scbChannels} Kanäle)`)
   } catch (e) {
     status.scbError = e.message
   }
 }
 
 const reasonText = (r) =>
-  r === 'aenderung' ? 'Kanäle haben sich geändert' : r === 'manuell' ? 'von Hand gestartet' : 'tägliche Sicherung'
+  r === 'aenderung' ? 'Kanäle haben sich geändert' : r === 'manuell' ? 'von Hand angefordert' : 'tägliche Sicherung'
 
-let backupPaused = false
-
-async function pollHelper() {
-  const nowS = Date.now() / 1000
-  const host = readKv(HOST_STATUS)
-  const res = readKv(BACKUP_RESULT)
-
-  // Is the helper alive?
-  const seen = Number(host?.lastseen) || 0
-  status.helperLastSeen = seen ? fmt(new Date(seen * 1000)) : ''
-  status.usbDevices = String(host?.usb || '')
-    .split(';')
-    .filter(Boolean)
-    .map((e) => {
-      const [uuid = '', label = '', size = '', fstype = ''] = e.split('|')
-      return { uuid, label, size, fstype }
-    })
-    .filter((d) => /^[A-Za-z0-9-]{1,64}$/.test(d.uuid))
-
-  status.helperHasPassword = host?.password === 'yes'
-  if (/^[0-9]+$/.test(host?.usb_total || '') && /^[0-9]+$/.test(host?.usb_free || '')) {
-    status.usbTotal = Number(host.usb_total)
-    status.usbFree = Number(host.usb_free)
-    status.usbName = String(host.usb_name || '').slice(0, 40)
-    status.usbAt = Number(host.usb_at) ? fmt(new Date(Number(host.usb_at) * 1000)) : ''
-  }
-
-  // Warn once when the stick runs low, again after it had recovered
-  if (isLowSpace() && !state.lowSpaceAlerted) {
-    state.lowSpaceAlerted = true
-    addEvent('USB-Stick wird voll')
-    await notify(
-      `${lightningLine()}\n${usbLine()}\nAlte Kanal-Sicherungen räumt der Helfer selbst auf. Mehr Platz schaffst du z. B. durch Löschen des alten Ordners „EmbassyBackups“ (Backups von StartOS 0.3, die 0.4 nicht mehr einspielen kann).`,
-    )
-  } else if (!isLowSpace() && state.lowSpaceAlerted && Number(status.usbTotal) > 0) {
-    state.lowSpaceAlerted = false
-  }
-  status.sosTargets = String(host?.targets || '')
-    .split(/\s+/)
-    .filter((t) => /^(disk|cifs)-/.test(t))
-
-  // StartOS backup: running? just finished? new result?
-  const sos = readKv(SOS_RESULT)
-  const sosId = Number(sos?.id) || 0
-  const sosMaxS = (Math.max(10, Number(cfg.sosMaxWaitMinutes) || 120) + 60) * 60
-  const sosRunning = sos?.state === 'running' && nowS - sosId < sosMaxS
-  const sosFinished = Number(sos?.finished) || 0
-  status.sosRunning = sosRunning
-  backupPaused = sosRunning || (sosFinished > 0 && nowS - sosFinished < AFTER_SOS_PAUSE_S)
-
-  const helperOk = seen > 0 && (nowS - seen <= HELPER_STALE_S || sosRunning)
-  status.helperOk = helperOk
-
-  if (sos && sosId && ['ok', 'error', 'unclear'].includes(sos.state) && String(sosId) !== String(state.lastSosNotified || '')) {
-    state.lastSosNotified = String(sosId)
-    const what = sos.packages ? sos.packages.replace(/,/g, ', ') : 'alle Dienste'
-    status.lastSos = {
-      state: sos.state,
-      time: fmt(new Date(sosId * 1000)),
-      minutes: sos.minutes || '',
-      message: sos.message || '',
+async function sendScb(reason) {
+  const lines = scbB64.match(/.{1,76}/g) || []
+  const parts = []
+  let cur = []
+  let len = 0
+  for (const l of lines) {
+    if (len + l.length + 1 > SCB_CHUNK && cur.length) {
+      parts.push(cur)
+      cur = []
+      len = 0
     }
-    addEvent(`StartOS-Backup: ${sos.state} – ${sos.message || ''}`)
-    const why = sos.reason === 'manuell' ? 'von Hand gestartet' : 'tägliches Backup'
-    const text =
-      sos.state === 'ok'
-        ? `🗄️ StartOS-Backup: ok (${what}, ${why}${sos.minutes ? `, ${sos.minutes} min` : ''})\nZiel: ${sos.target || 'USB'}`
-        : sos.state === 'error'
-          ? `❌ StartOS-Backup FEHLGESCHLAGEN (${what}, ${why})\n${sos.message || 'Details: StartOS > Benachrichtigungen'}`
-          : `⚠️ StartOS-Backup: Ergebnis unklar (${what}, ${why})\n${sos.message || 'Bitte unter StartOS > Benachrichtigungen nachsehen.'}`
-    const usb = usbLine()
-    await notify(`${lightningLine()}\n${text}${usb ? `\n${usb}` : ''}\nDie Kanal-Prüfung läuft in ca. 10 Minuten wieder an.`)
-  } else if (sosRunning && String(sosId) !== String(state.lastSosStartSeen || '')) {
-    state.lastSosStartSeen = String(sosId)
-    addEvent('StartOS-Backup gestartet')
-    log('StartOS-Backup läuft – Kanal-Prüfung pausiert')
+    cur.push(l)
+    len += l.length + 1
   }
+  if (cur.length) parts.push(cur)
 
-  if ((cfg.scbEnabled !== false || cfg.sosEnabled) && !helperOk && nowS - startedAt > HELPER_STALE_S && !state.helperAlerted) {
-    state.helperAlerted = true
-    addEvent('Backup-Helfer meldet sich nicht')
-    await notify(
-      `${lightningLine()}\n⚠️ Der Backup-Helfer auf deinem Start9 meldet sich nicht – die Kanal-Sicherung kommt so nicht auf den USB-Stick.\nNach einem StartOS-Update muss er neu installiert werden (siehe Anleitung „Backup-Helfer“).`,
-    )
-  } else if (helperOk && state.helperAlerted) {
-    state.helperAlerted = false
-    addEvent('Backup-Helfer ist wieder aktiv')
+  for (let i = 0; i < parts.length; i++) {
+    const partInfo = parts.length > 1 ? ` – Teil ${i + 1} von ${parts.length}` : ''
+    const head = [
+      `💾 Kanal-Sicherung (channel.backup)${partInfo}`,
+      `${reasonText(reason)} · ${scbChannels} Kanäle`,
+      '',
+      'Nur mit deinem LND-Wallet (24 Wörter) nutzbar. Im Notfall den Zeichenblock unten komplett kopieren und in LND → Aktionen → „Kanäle aus Datei wiederherstellen“ einfügen. Immer die NEUESTE Nachricht verwenden.',
+    ]
+    if (parts.length > 1) head.push('Alle Teile der Reihe nach hintereinander einfügen.')
+    await notify(`${head.join('\n')}\n\n${parts[i].join('\n')}\n`)
   }
-
-  // A new result?
-  const resId = String(res?.id || '')
-  if (res && /^[0-9]+$/.test(resId) && ['ok', 'error'].includes(res.state) && resId !== String(state.lastBackupNotified || '')) {
-    state.lastBackupNotified = resId
-    status.lastBackup = {
-      state: res.state,
-      time: fmt(new Date(Number(resId) * 1000)),
-      reason: res.reason || '',
-      file: res.file || '',
-      message: res.message || '',
-    }
-    addEvent(`USB-Sicherung: ${res.state === 'ok' ? 'ok' : 'Fehler'} – ${res.message || ''}`)
-    const channels = /^[0-9]+$/.test(res.channels || '') ? `, ${res.channels} Kanäle` : ''
-    const text =
-      res.state === 'ok'
-        ? `💾 Kanal-Sicherung auf USB-Stick: ok (${reasonText(res.reason)}${channels})\nDatei: ${res.file || 'LND-Kanal-Sicherung/channel.backup'}`
-        : `❌ Kanal-Sicherung auf USB-Stick FEHLGESCHLAGEN (${reasonText(res.reason)})\n${res.message || 'Details im Log des Backup-Helfers'}`
-    const usb = usbLine()
-    await notify(`${lightningLine()}\n${text}${usb ? `\n${usb}` : ''}`)
-  }
-
+  state.scbSentKey = scbKey
+  state.scbSentDay = todayLocal()
+  status.scbSent = `${fmt()} (${reasonText(reason)})`
+  addEvent(`Kanal-Sicherung per DM gesendet (${reasonText(reason)})`)
   save()
+}
+
+async function maybeSendScb() {
+  if (cfg.scbNostr === false || !scbB64) return
+
+  // "Kanal-Sicherung jetzt senden" (action) -> scbRequest.json
+  const req = Number(readJson('scbRequest.json', {})?.requestedAt) || 0
+  if (req && req !== state.lastScbRequest) {
+    state.lastScbRequest = req
+    save()
+    if (Date.now() - req < 24 * 3_600_000) return sendScb('manuell')
+  }
+
+  if (cfg.scbNostrOnChange !== false && scbKey && scbKey !== state.scbSentKey) {
+    return sendScb('aenderung')
+  }
+
+  if (cfg.scbNostrDaily !== false && state.scbSentDay !== todayLocal()) {
+    const t = /^([01]\d|2[0-3]):[0-5]\d$/.test(cfg.dailyReportTime || '') ? cfg.dailyReportTime : '09:00'
+    const [hh, mm] = t.split(':').map(Number)
+    if (minutesOfDay(new Date()) >= hh * 60 + mm && state.lastReportDay === todayLocal()) {
+      return sendScb('taeglich') // right after the daily report
+    }
+  }
 }
 
 // ---------- the check -------------------------------------------------
 async function check() {
   const now = new Date()
 
-  status.quiet = backupPaused || inQuietWindow(now)
+  status.quiet = inQuietWindow(now)
   if (status.quiet) {
-    log(backupPaused ? 'StartOS-Backup läuft – keine Prüfung' : 'Ruhezeit – keine Prüfung')
+    log('Ruhezeit – keine Prüfung')
     save()
     save()
     return
@@ -615,22 +512,21 @@ function dailyReportText() {
   } else if (status.lastError) {
     lines.push(`Grund: ${status.lastError}`)
   }
-  if (cfg.sosEnabled) {
-    const o = status.lastSos
-    if (o && o.state === 'ok') lines.push(`🗄️ StartOS-Backup: ok – zuletzt ${o.time}`)
-    else if (o) lines.push(`🗄️ StartOS-Backup: ${o.state === 'error' ? '❌' : '⚠️'} ${o.time} – ${o.message}`)
-    else lines.push('🗄️ StartOS-Backup: noch keins')
-    if (status.helperOk && !status.helperHasPassword) lines.push('⚠️ Im Backup-Helfer fehlt das StartOS-Passwort')
+  if (cfg.scbNostr !== false) {
+    lines.push(
+      status.scbSent
+        ? `💾 Kanal-Sicherung per DM: zuletzt ${status.scbSent}`
+        : '💾 Kanal-Sicherung per DM: noch keine gesendet',
+    )
   }
-  if (cfg.scbEnabled !== false) {
-    const b = status.lastBackup
-    if (b && b.state === 'ok') lines.push(`💾 Kanal-Sicherung auf USB: ok – zuletzt ${b.time}`)
-    else if (b) lines.push(`💾 Kanal-Sicherung auf USB: ❌ letzter Versuch ${b.time} fehlgeschlagen – ${b.message}`)
-    else lines.push('💾 Kanal-Sicherung auf USB: noch keine')
-    if (!status.helperOk) lines.push('⚠️ Backup-Helfer auf dem Server meldet sich nicht')
+  // Reminder for the full StartOS backup (the app cannot start it itself)
+  const remindDays = Number(cfg.startosReminderDays ?? 7)
+  if (remindDays > 0 && Date.now() - (state.lastStartosReminder || 0) >= remindDays * 86_400_000 - 3_600_000) {
+    state.lastStartosReminder = Date.now()
+    lines.push(
+      '🗄️ Erinnerung: Mach ein StartOS-Backup (StartOS → System → Backups → Backup erstellen → USB-Stick). Es enthält LND komplett mit Wallet.',
+    )
   }
-  const usb = usbLine()
-  if (usb) lines.push(usb)
   if (status.lastDmError) lines.push(`📨 Letzter DM-Fehler: ${status.lastDmError}`)
   lines.push('', `Letzte Prüfung: ${status.lastCheck || '–'}`)
   return lines.join('\n')
@@ -675,19 +571,20 @@ async function maybeDailyReport() {
   await sendReport('Täglicher Statusbericht gesendet')
 }
 
-// Every minute: fetch the channel backup from LND and read the helper's reports
-async function scbLoop() {
+// Every minute: resend queued DMs, fetch the channel backup, reports
+async function minuteLoop() {
   try {
     if (cfg.scbEnabled !== false) await fetchScb()
     await retryOutbox()
-    await pollHelper()
+    await fetchScb()
+    await maybeSendScb() // changed channels / request first, so the report counts it
     await maybeDailyReport()
+    await maybeSendScb() // daily copy right after the report
   } catch (e) {
     log(`Fehler bei der Kanal-Sicherung: ${e.message}`)
   }
-  setTimeout(scbLoop, 60_000)
+  setTimeout(minuteLoop, 60_000)
 }
 
-writeHostConf()
 await loop() // first channel check, so the report never uses stale data
-await scbLoop()
+await minuteLoop()

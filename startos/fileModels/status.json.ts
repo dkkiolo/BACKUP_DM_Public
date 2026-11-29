@@ -34,44 +34,7 @@ const shape = z.looseObject({
   scbChannels: z.number().catch(0),
   scbFetched: z.string().catch(''),
   scbError: z.string().catch(''),
-  helperOk: z.boolean().catch(false),
-  helperLastSeen: z.string().catch(''),
-  usbDevices: z
-    .array(
-      z.looseObject({
-        uuid: z.string().catch(''),
-        label: z.string().catch(''),
-        size: z.string().catch(''),
-        fstype: z.string().catch(''),
-      }),
-    )
-    .catch([]),
-  helperHasPassword: z.boolean().catch(false),
-  usbFree: z.number().catch(-1),
-  usbTotal: z.number().catch(0),
-  usbName: z.string().catch(''),
-  usbAt: z.string().catch(''),
-  sosTargets: z.array(z.string()).catch([]),
-  sosRunning: z.boolean().catch(false),
-  lastSos: z
-    .looseObject({
-      state: z.string().catch(''),
-      time: z.string().catch(''),
-      minutes: z.string().catch(''),
-      message: z.string().catch(''),
-    })
-    .nullable()
-    .catch(null),
-  lastBackup: z
-    .looseObject({
-      state: z.string().catch(''),
-      time: z.string().catch(''),
-      reason: z.string().catch(''),
-      file: z.string().catch(''),
-      message: z.string().catch(''),
-    })
-    .nullable()
-    .catch(null),
+  scbSent: z.string().catch(''),
 })
 
 export type Status = z.infer<typeof shape>
