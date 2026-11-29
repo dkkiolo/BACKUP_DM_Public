@@ -59,20 +59,22 @@ export const status = sdk.Action.withoutInput(
       }
     }
 
-    lines.push('', '### Backup', '')
-    if (c?.backupEnabled) {
+    lines.push('', '### Kanal-Sicherung (USB)', '')
+    if (c?.scbEnabled) {
       lines.push(
-        `**Täglich um:** ${c.backupTime} · **Dienste:** ${c.backupAll ? 'alle' : c.backupPackages.join(', ')} · **Ziel:** ${c.backupTarget === 'auto' ? 'automatisch (USB)' : c.backupTarget}`,
+        `**An** · ${c.scbOnChange ? 'sofort bei jeder Änderung und ' : ''}täglich um ${c.scbTime} · **Stick:** ${c.scbTarget === 'auto' ? 'automatisch' : c.scbTarget}`,
       )
     } else {
-      lines.push('Tägliches Backup ist **aus** (Aktion *Backup-Einstellungen*).')
+      lines.push('Kanal-Sicherung ist **aus** (Aktion *Kanal-Sicherung (USB)*).')
     }
-    if (s.backupRunning) lines.push('⏳ **Gerade läuft ein Backup.**')
+    if (s.scbFetched) {
+      lines.push(`**Von LND geholt:** ${s.scbFetched} (${s.scbChannels} Kanäle)`)
+    }
+    if (s.scbError) lines.push(`**Fehler beim Holen:** \`${s.scbError}\``)
     if (s.lastBackup) {
-      const icon =
-        s.lastBackup.state === 'ok' ? '✅' : s.lastBackup.state === 'error' ? '❌' : '⚠️'
+      const icon = s.lastBackup.state === 'ok' ? '✅' : '❌'
       lines.push(
-        `**Letztes Backup:** ${icon} ${s.lastBackup.time}${s.lastBackup.minutes ? ` (${s.lastBackup.minutes} min)` : ''} – ${s.lastBackup.message}`,
+        `**Zuletzt auf USB:** ${icon} ${s.lastBackup.time} – ${s.lastBackup.message}${s.lastBackup.file ? ` (\`${s.lastBackup.file}\`)` : ''}`,
       )
     }
     lines.push(
@@ -80,8 +82,12 @@ export const status = sdk.Action.withoutInput(
         ? `**Backup-Helfer auf dem Server:** ✅ aktiv (zuletzt ${s.helperLastSeen})`
         : `**Backup-Helfer auf dem Server:** ❌ ${s.helperLastSeen ? `zuletzt gesehen ${s.helperLastSeen}` : 'noch nie gemeldet – bitte installieren (siehe Anleitung)'}`,
     )
-    if (s.backupTargets.length) {
-      lines.push(`**Gefundene Backup-Ziele:** ${s.backupTargets.join(', ')}`)
+    if (s.usbDevices.length) {
+      lines.push(
+        `**Gefundene USB-Sticks:** ${s.usbDevices.map((d) => `${d.label || 'ohne Namen'} (${d.size}, ${d.fstype})`).join(', ')}`,
+      )
+    } else if (s.helperOk) {
+      lines.push('**Gefundene USB-Sticks:** keiner – steckt der Stick im Server?')
     }
 
     lines.push('', '### Nostr', '')

@@ -29,16 +29,28 @@ const shape = z.looseObject({
   lastDmError: z.string().catch(''),
   events: z.array(event).catch([]),
 
-  // Backup (reported by the server helper through the volume)
+  // Channel backup
+  scbChannels: z.number().catch(0),
+  scbFetched: z.string().catch(''),
+  scbError: z.string().catch(''),
   helperOk: z.boolean().catch(false),
   helperLastSeen: z.string().catch(''),
-  backupTargets: z.array(z.string()).catch([]),
-  backupRunning: z.boolean().catch(false),
+  usbDevices: z
+    .array(
+      z.looseObject({
+        uuid: z.string().catch(''),
+        label: z.string().catch(''),
+        size: z.string().catch(''),
+        fstype: z.string().catch(''),
+      }),
+    )
+    .catch([]),
   lastBackup: z
     .looseObject({
       state: z.string().catch(''),
       time: z.string().catch(''),
-      minutes: z.string().catch(''),
+      reason: z.string().catch(''),
+      file: z.string().catch(''),
       message: z.string().catch(''),
     })
     .nullable()

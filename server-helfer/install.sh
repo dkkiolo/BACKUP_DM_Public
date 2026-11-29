@@ -20,17 +20,12 @@ install -d -m 700 "$DATA"
 sed 's/\r$//' "$SRC/helfer.sh" > "$BASE/helfer.sh"   # Windows-Zeilenenden entfernen
 chmod 700 "$BASE/helfer.sh"
 
-echo "==> StartOS-Passwort fuer das verschluesselte Backup"
-if [ ! -s "$DATA/backup.password" ]; then
-    read -rsp "    StartOS-Passwort eingeben: " PW
-    echo
-    [ -n "$PW" ] || { echo "Kein Passwort eingegeben - Abbruch."; exit 1; }
-    printf '%s' "$PW" > "$DATA/backup.password"
-    unset PW
-    chmod 600 "$DATA/backup.password"
-else
-    echo "    vorhanden (zum Aendern: rm $DATA/backup.password und install.sh erneut starten)"
-fi
+for cmd in lsblk mount umount mountpoint sha256sum; do
+    command -v "$cmd" >/dev/null || { echo "FEHLER: '$cmd' fehlt auf diesem System."; exit 1; }
+done
+
+# Aus einer frueheren Version: gespeichertes StartOS-Passwort wird nicht mehr gebraucht
+rm -f "$DATA/backup.password" 2>/dev/null || true
 
 echo "==> Cron-Job eintragen (jede Minute)"
 ( crontab -l 2>/dev/null | grep -v -e 'lnd-waechter-helfer' -e 'lnd-wachdienst' || true
@@ -47,7 +42,7 @@ echo " Backup-Helfer installiert."
 echo " Jetzt 'exit' eingeben -> der Server startet neu."
 echo
 echo " Danach in der App LND-Waechter:"
-echo "   1. Backup-Einstellungen oeffnen, 'Taegliches Backup' einschalten"
-echo "   2. Status anzeigen -> 'Backup-Helfer: aktiv' sollte erscheinen"
-echo "      (kann nach dem Neustart 1-2 Minuten dauern)"
+echo "   1. Status anzeigen -> 'Backup-Helfer: aktiv' und dein USB-Stick"
+echo "      sollten erscheinen (kann nach dem Neustart 1-2 Minuten dauern)"
+echo "   2. 'Kanal-Sicherung jetzt speichern' zum Testen"
 echo "================================================================"

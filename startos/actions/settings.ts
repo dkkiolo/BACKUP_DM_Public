@@ -92,12 +92,6 @@ export const inputSpec = InputSpec.of({
     description: null,
     default: true,
   }),
-  notifyOnStart: Value.toggle({
-    name: 'Nachricht beim Start der App',
-    description:
-      'Schickt eine kurze DM, wenn die App startet, z. B. nach einem Neustart des Servers oder nach dem Speichern der Einstellungen.',
-    default: true,
-  }),
   quietEnabled: Value.toggle({
     name: 'Zusätzliche Ruhezeit verwenden',
     description:
@@ -162,7 +156,6 @@ export const settings = sdk.Action.withInput(
       notifyBackOnline: c.notifyBackOnline,
       notifyChannelClosed: c.notifyChannelClosed,
       notifyLndDown: c.notifyLndDown,
-      notifyOnStart: c.notifyOnStart,
       quietEnabled: c.quietEnabled,
       quietStart: c.quietStart,
       quietMinutes: c.quietMinutes,
@@ -180,7 +173,6 @@ export const settings = sdk.Action.withInput(
       notifyBackOnline: input.notifyBackOnline,
       notifyChannelClosed: input.notifyChannelClosed,
       notifyLndDown: input.notifyLndDown,
-      notifyOnStart: input.notifyOnStart,
       quietEnabled: input.quietEnabled,
       quietStart: input.quietStart,
       quietMinutes: input.quietMinutes,

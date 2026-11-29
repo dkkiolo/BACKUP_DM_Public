@@ -9,7 +9,9 @@ LND-Wächter prüft deinen LND-Node in festen Abständen und schickt dir eine ve
 
 Solange ein Kanal offline bleibt, kommt in einem einstellbaren Abstand eine Erinnerung ⏰.
 
-Außerdem steuert die App das **tägliche StartOS-Backup** (z. B. LND und Ride The Lightning auf einen USB-Stick) und schickt dir das Ergebnis ✅ / ❌ per DM.
+Außerdem legt die App die **Kanal-Sicherung von LND (`channel.backup`)** automatisch auf den USB-Stick am Server: sofort bei jeder Kanal-Änderung und einmal täglich. LND läuft dabei weiter.
+
+Jede Nachricht beginnt mit dem Zustand von Lightning, z. B. **🟢 Lightning: alles ok – 3/3 Kanäle online** oder **🔴 Lightning: 1 von 3 Kanälen offline**. Kommt keine Nachricht, ist alles in Ordnung.
 
 ## Einrichten
 
@@ -25,14 +27,14 @@ Dein Nostr-Client muss NIP-17-Nachrichten anzeigen können (z. B. Amethyst oder 
 - **Einstellungen**: npub, Relays, Prüfintervall, wann gemeldet wird, Erinnerungen und Ruhezeit. Nach dem Speichern startet die App neu und übernimmt alles.
 - **Status anzeigen**: letzte Prüfung, Kanäle, die offline sind, letzte Meldungen und die npub des Bots.
 - **Test-DM senden**: schickt sofort eine Test-Nachricht.
-- **Backup-Einstellungen**: tägliches Backup an/aus, Uhrzeit, welche Dienste, Backup-Ziel (USB-Stick).
-- **Backup jetzt starten**: startet sofort ein Backup.
+- **Kanal-Sicherung (USB)**: an/aus, sofort bei Änderung, tägliche Uhrzeit, welcher USB-Stick, wie viele alte Kopien.
+- **Kanal-Sicherung jetzt speichern**: kopiert sofort auf den Stick.
 
-## Backup
+## Kanal-Sicherung auf USB
 
-Eine App darf selbst kein Server-Backup starten. Dafür installierst du **einmal** den kleinen **Backup-Helfer** auf dem Server (Anleitung im Repository im Ordner `server-helfer`). Danach stellst du alles hier in der App ein. Unter **Status anzeigen** siehst du, ob der Helfer aktiv ist und welche USB-Sticks er gefunden hat.
+Eine App kommt nicht an USB-Sticks. Dafür installierst du **einmal** den kleinen **Backup-Helfer** auf dem Server (Anleitung im Repository im Ordner `server-helfer`). Danach stellst du alles hier in der App ein. Unter **Status anzeigen** siehst du, ob der Helfer aktiv ist und welche USB-Sticks er gefunden hat.
 
-Während eines Backups stoppt StartOS die gesicherten Dienste kurz. Die Kanal-Prüfung pausiert dann automatisch und noch 10 Minuten danach, du bekommst also keine Fehlalarme. Für Backups, die du anders startest, gibt es in den **Einstellungen** eine zusätzliche Ruhezeit.
+Auf dem Stick liegt im Ordner `LND-Kanal-Sicherung` immer die neueste `channel.backup` plus ältere Stände. Zusammen mit deinen 24 Wörtern kannst du damit dein Guthaben wiederherstellen.
 
 ## Datenschutz
 

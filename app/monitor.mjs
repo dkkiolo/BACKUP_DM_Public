@@ -1,5 +1,6 @@
 // LND-Wächter – checks LND's channels and sends Nostr DMs when something changes.
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { botNpub, sendDm } from './nostr.mjs'
 
 const DATA_DIR = process.env.DATA_DIR || '/data'
@@ -123,6 +124,20 @@ async function lnd(apiPath) {
   return JSON.parse(body)
 }
 
+// One line that says how Lightning is doing right now - first line of every DM
+function lightningLine() {
+  if (!status.lastCheck) return '⚪ Lightning: noch nicht geprüft'
+  if (!status.lndOk) return '🔴 Lightning: LND antwortet nicht!'
+  const total = (status.active || 0) + (status.inactive || 0)
+  if (status.inactive > 0) {
+    const names = (status.offline || []).map((c) => c.name).slice(0, 5).join(', ')
+    return `🔴 Lightning: ${status.inactive} von ${total} Kanälen offline${names ? ` (${names})` : ''}`
+  }
+  if (!status.synced) return `🟠 Lightning: noch nicht synchron mit der Blockchain – ${total}/${total} Kanäle online`
+  if (total === 0) return '🟢 Lightning: LND läuft (noch keine Kanäle)'
+  return `🟢 Lightning: alles ok – ${total}/${total} Kanäle online`
+}
+
 async function notify(text) {
   if (!cfg.recipientNpub) {
     log('Keine npub eingetragen – Nachricht nicht gesendet')
@@ -153,30 +168,29 @@ async function notify(text) {
   }
 }
 
-// ---------- backup: exchange with the server helper ---------------------
+// ---------- channel backup: LND -> volume -> server helper -> USB -------
+// The app fetches LND's multi-channel backup (same content as channel.backup)
+// over REST with the read-only macaroon and stores it in this volume.
 // The helper (server-helfer/helfer.sh) runs on the StartOS host, finds this
-// volume by the marker file, reads backup-host.conf + backupRequest.json and
-// writes host-status.txt + backup-result.txt. Plain key=value files only.
+// volume by the marker file, copies kanal-sicherung/channel.backup to the USB
+// stick and reports back. Plain key=value files only, nothing is executed.
 const MARKER = '.lnd-waechter-volume'
 const HOST_CONF = 'backup-host.conf'
 const HOST_STATUS = 'host-status.txt'
 const BACKUP_RESULT = 'backup-result.txt'
+const SCB_DIR = 'kanal-sicherung'
 const HELPER_STALE_S = 15 * 60
-const AFTER_BACKUP_PAUSE_S = 10 * 60
 const startedAt = Date.now() / 1000
 
-const validPkg = (p) => /^[a-z0-9-]+$/.test(p)
-
 function writeHostConf() {
-  const pkgs = cfg.backupAll ? '' : (cfg.backupPackages || []).filter(validPkg).join(',')
   const lines = [
     '# Geschrieben von LND-Waechter - nicht von Hand aendern',
-    `enabled=${cfg.backupEnabled ? 'true' : 'false'}`,
-    `time=${/^([01]\d|2[0-3]):[0-5]\d$/.test(cfg.backupTime || '') ? cfg.backupTime : '04:00'}`,
+    `enabled=${cfg.scbEnabled === false ? 'false' : 'true'}`,
+    `onchange=${cfg.scbOnChange === false ? 'false' : 'true'}`,
+    `time=${/^([01]\d|2[0-3]):[0-5]\d$/.test(cfg.scbTime || '') ? cfg.scbTime : '04:00'}`,
     `timezone=${/^[A-Za-z0-9_+/-]{1,40}$/.test(tz) ? tz : 'Europe/Berlin'}`,
-    `packages=${pkgs}`,
-    `target=${/^(auto|(disk|cifs)-[A-Za-z0-9/_.:-]{1,100})$/.test(cfg.backupTarget || '') ? cfg.backupTarget : 'auto'}`,
-    `maxwait=${Math.max(10, Math.min(1440, Number(cfg.backupMaxWaitMinutes) || 180))}`,
+    `target=${/^(auto|[A-Za-z0-9-]{1,64})$/.test(cfg.scbTarget || '') ? cfg.scbTarget : 'auto'}`,
+    `keep=${Math.max(1, Math.min(365, Number(cfg.scbKeep) || 30))}`,
     '',
   ]
   try {
@@ -185,7 +199,7 @@ function writeHostConf() {
     renameSync(tmp, path(HOST_CONF))
     writeFileSync(path(MARKER), `lnd-waechter\n${new Date().toISOString()}\n`, { mode: 0o644 })
   } catch (e) {
-    log(`Konnte Backup-Einstellungen nicht schreiben: ${e.message}`)
+    log(`Konnte Einstellungen fuer den Helfer nicht schreiben: ${e.message}`)
   }
 }
 
@@ -202,9 +216,42 @@ function readKv(f) {
   }
 }
 
-let backupPaused = false
+let lastScbHash = readKv(`${SCB_DIR}/info.txt`)?.sha256 || ''
 
-async function pollBackup() {
+async function fetchScb() {
+  try {
+    const res = await lnd('/v1/channels/backup')
+    const multi = res?.multi_chan_backup
+    const b64 = multi?.multi_chan_backup
+    const channels = Array.isArray(multi?.chan_points) ? multi.chan_points.length : 0
+    status.scbChannels = channels
+    status.scbFetched = fmt()
+    status.scbError = ''
+    if (!b64) return // no channels yet -> nothing to back up
+    const data = Buffer.from(b64, 'base64')
+    if (data.length === 0) return
+    const hash = createHash('sha256').update(data).digest('hex')
+    if (hash === lastScbHash && existsSync(path(`${SCB_DIR}/channel.backup`))) return
+
+    mkdirSync(path(SCB_DIR), { recursive: true, mode: 0o755 })
+    const tmp = path(`${SCB_DIR}/.channel.backup.tmp`)
+    writeFileSync(tmp, data, { mode: 0o644 })
+    renameSync(tmp, path(`${SCB_DIR}/channel.backup`))
+    const info = `sha256=${hash}\nchannels=${channels}\ncreated=${Math.floor(Date.now() / 1000)}\n`
+    writeFileSync(path(`${SCB_DIR}/.info.txt.tmp`), info, { mode: 0o644 })
+    renameSync(path(`${SCB_DIR}/.info.txt.tmp`), path(`${SCB_DIR}/info.txt`))
+    if (lastScbHash) addEvent(`Kanal-Sicherung hat sich geändert (${channels} Kanäle)`)
+    lastScbHash = hash
+    log(`Neue Kanal-Sicherung von LND (${channels} Kanäle)`)
+  } catch (e) {
+    status.scbError = e.message
+  }
+}
+
+const reasonText = (r) =>
+  r === 'aenderung' ? 'Kanäle haben sich geändert' : r === 'manuell' ? 'von Hand gestartet' : 'tägliche Sicherung'
+
+async function pollHelper() {
   const nowS = Date.now() / 1000
   const host = readKv(HOST_STATUS)
   const res = readKv(BACKUP_RESULT)
@@ -212,75 +259,60 @@ async function pollBackup() {
   // Is the helper alive?
   const seen = Number(host?.lastseen) || 0
   status.helperLastSeen = seen ? fmt(new Date(seen * 1000)) : ''
-  status.backupTargets = String(host?.targets || '')
-    .split(/\s+/)
-    .filter((t) => /^(disk|cifs)-/.test(t))
+  status.usbDevices = String(host?.usb || '')
+    .split(';')
+    .filter(Boolean)
+    .map((e) => {
+      const [uuid = '', label = '', size = '', fstype = ''] = e.split('|')
+      return { uuid, label, size, fstype }
+    })
+    .filter((d) => /^[A-Za-z0-9-]{1,64}$/.test(d.uuid))
 
-  // Is a backup running right now (or did one just finish)?
-  const resId = Number(res?.id) || 0
-  const maxWaitS = (Math.max(10, Number(cfg.backupMaxWaitMinutes) || 180) + 60) * 60
-  const running = res?.state === 'running' && nowS - resId < maxWaitS
-  const finished = Number(res?.finished) || 0
-  status.backupRunning = running
-  backupPaused = running || (finished > 0 && nowS - finished < AFTER_BACKUP_PAUSE_S)
-
-  const helperOk = seen > 0 && (nowS - seen <= HELPER_STALE_S || running)
+  const helperOk = seen > 0 && nowS - seen <= HELPER_STALE_S
   status.helperOk = helperOk
 
-  if (cfg.backupEnabled && !helperOk && nowS - startedAt > HELPER_STALE_S && !state.helperAlerted) {
+  if (cfg.scbEnabled !== false && !helperOk && nowS - startedAt > HELPER_STALE_S && !state.helperAlerted) {
     state.helperAlerted = true
     addEvent('Backup-Helfer meldet sich nicht')
     await notify(
-      '⚠️ Der Backup-Helfer auf deinem Start9 meldet sich nicht – das tägliche Backup läuft so nicht.\nNach einem StartOS-Update muss er neu installiert werden (siehe Anleitung, Abschnitt „Backup-Helfer“).',
+      `${lightningLine()}\n⚠️ Der Backup-Helfer auf deinem Start9 meldet sich nicht – die Kanal-Sicherung kommt so nicht auf den USB-Stick.\nNach einem StartOS-Update muss er neu installiert werden (siehe Anleitung „Backup-Helfer“).`,
     )
   } else if (helperOk && state.helperAlerted) {
     state.helperAlerted = false
     addEvent('Backup-Helfer ist wieder aktiv')
   }
 
-  // A new final result?
-  if (res && resId && ['ok', 'error', 'unclear'].includes(res.state) && String(resId) !== String(state.lastBackupNotified || '')) {
-    state.lastBackupNotified = String(resId)
-    const what = res.packages ? res.packages.replace(/,/g, ', ') : 'alle Dienste'
-    const mins = res.minutes ? `, ${res.minutes} min` : ''
+  // A new result?
+  const resId = String(res?.id || '')
+  if (res && /^[0-9]+$/.test(resId) && ['ok', 'error'].includes(res.state) && resId !== String(state.lastBackupNotified || '')) {
+    state.lastBackupNotified = resId
     status.lastBackup = {
       state: res.state,
-      time: fmt(new Date(resId * 1000)),
-      minutes: res.minutes || '',
+      time: fmt(new Date(Number(resId) * 1000)),
+      reason: res.reason || '',
+      file: res.file || '',
       message: res.message || '',
     }
-    addEvent(`Backup: ${res.state} – ${res.message || ''}`)
+    addEvent(`USB-Sicherung: ${res.state === 'ok' ? 'ok' : 'Fehler'} – ${res.message || ''}`)
+    const channels = /^[0-9]+$/.test(res.channels || '') ? `, ${res.channels} Kanäle` : ''
     const text =
       res.state === 'ok'
-        ? `✅ Backup erfolgreich (${what}${mins})\nZiel: ${res.target || 'USB'}`
-        : res.state === 'error'
-          ? `❌ Backup FEHLGESCHLAGEN (${what})\n${res.message || 'Details: StartOS > Benachrichtigungen'}`
-          : `⚠️ Backup-Ergebnis unklar (${what})\n${res.message || 'Bitte in StartOS > Benachrichtigungen nachsehen.'}`
-    await notify(`${text}\nDie Kanal-Prüfung startet in ca. 10 Minuten wieder.`)
-  } else if (running && String(resId) !== String(state.lastBackupStartSeen || '')) {
-    state.lastBackupStartSeen = String(resId)
-    addEvent('Backup gestartet')
-    log('Backup läuft – Kanal-Prüfung pausiert')
+        ? `💾 Kanal-Sicherung auf USB-Stick: ok (${reasonText(res.reason)}${channels})\nDatei: ${res.file || 'LND-Kanal-Sicherung/channel.backup'}`
+        : `❌ Kanal-Sicherung auf USB-Stick FEHLGESCHLAGEN (${reasonText(res.reason)})\n${res.message || 'Details im Log des Backup-Helfers'}`
+    await notify(`${lightningLine()}\n${text}`)
   }
 
   save()
 }
 
 // ---------- the check -------------------------------------------------
-let firstRun = true
-
 async function check() {
   const now = new Date()
-  const startLine = firstRun && cfg.notifyOnStart ? '✅ LND-Wächter läuft' : null
-  firstRun = false
 
-  status.quiet = backupPaused || inQuietWindow(now)
+  status.quiet = inQuietWindow(now)
   if (status.quiet) {
-    log(backupPaused ? 'Backup läuft – keine Prüfung' : 'Ruhezeit – keine Prüfung')
+    log('Ruhezeit – keine Prüfung')
     save()
-    if (startLine) {
-      await notify(`${startLine} (${backupPaused ? 'gerade läuft ein Backup' : 'gerade Ruhezeit'}, Prüfung danach).`)
-    }
     save()
     return
   }
@@ -301,20 +333,19 @@ async function check() {
     if (state.lndDown >= minChecks && !state.lndDownAlerted) {
       state.lndDownAlerted = true
       addEvent('LND antwortet nicht')
-      if (cfg.notifyLndDown) {
-        parts.push(`🚨 LND auf deinem Start9 antwortet nicht!\n${e.message}`)
+      if (cfg.notifyLndDown !== false) {
+        parts.push(`LND auf deinem Start9 antwortet nicht.\nGrund: ${e.message}\nBitte in StartOS nachsehen, ob der LND-Dienst läuft.`)
       }
     }
-    if (startLine) parts.unshift(startLine)
     save()
-    if (parts.length) await notify(parts.join('\n\n'))
+    if (parts.length) await notify(`${lightningLine()}\n\n${parts.join('\n\n')}`)
     save()
     return
   }
 
   if (state.lndDownAlerted) {
     addEvent('LND antwortet wieder')
-    if (cfg.notifyLndDown) parts.push('✅ LND antwortet wieder.')
+    if (cfg.notifyLndDown !== false) parts.push('LND antwortet wieder.')
   }
   state.lndDown = 0
   state.lndDownAlerted = false
@@ -370,23 +401,23 @@ async function check() {
   // 3. Did a channel disappear?
   if (state.channelCount !== null && total < state.channelCount) {
     addEvent(`Kanäle: ${state.channelCount} → ${total}`)
-    if (cfg.notifyChannelClosed) {
+    if (cfg.notifyChannelClosed !== false) {
       parts.push(
-        `⚠️ Anzahl der Kanäle ist gesunken: ${state.channelCount} → ${total}.\nWurde ein Kanal geschlossen?`,
+        `⚠️ Anzahl der Kanäle ist gesunken: ${state.channelCount} → ${total}. Wurde ein Kanal geschlossen?`,
       )
     }
   }
   state.channelCount = total
 
-  if (newly.length) parts.push(`🔴 Kanal offline:\n${newly.join('\n')}`)
-  if (back.length && cfg.notifyBackOnline) parts.push(`🟢 Wieder online:\n${back.join('\n')}`)
+  if (newly.length) parts.push(`Neu offline:\n${newly.join('\n')}`)
+  if (back.length && (cfg.notifyBackOnline !== false)) parts.push(`Wieder online:\n${back.join('\n')}`)
 
   // 4. Reminder while something stays offline
   const reminderMs = (Number(cfg.reminderHours) || 0) * 3_600_000
   if (newly.length) {
     state.lastReminder = now.getTime()
   } else if (stillOffline.length && reminderMs > 0 && now.getTime() - (state.lastReminder || 0) >= reminderMs) {
-    parts.push(`⏰ Immer noch offline:\n${stillOffline.join('\n')}`)
+    parts.push(`⏰ Erinnerung – immer noch offline:\n${stillOffline.join('\n')}`)
     state.lastReminder = now.getTime()
   }
 
@@ -407,16 +438,8 @@ async function check() {
   })
   log(`Kanäle: ${active} online, ${inactive} offline, ${pending} ausstehend`)
 
-  if (startLine) {
-    parts.unshift(
-      `${startLine}\nPrüfe alle ${Math.round(intervalMs / 60_000)} Minuten. ${active} Kanäle online, ${inactive} offline.`,
-    )
-  } else if (parts.length) {
-    parts.push(`Stand: ${active} online, ${inactive} offline`)
-  }
-
   save()
-  if (parts.length) await notify(parts.join('\n\n'))
+  if (parts.length) await notify(`${lightningLine()}\n\n${parts.join('\n\n')}`)
   save()
 }
 
@@ -442,16 +465,17 @@ async function loop() {
   setTimeout(loop, intervalMs)
 }
 
-async function backupLoop() {
+// Every minute: fetch the channel backup from LND and read the helper's reports
+async function scbLoop() {
   try {
-    await pollBackup()
+    if (cfg.scbEnabled !== false) await fetchScb()
+    await pollHelper()
   } catch (e) {
-    log(`Fehler beim Backup-Abgleich: ${e.message}`)
+    log(`Fehler bei der Kanal-Sicherung: ${e.message}`)
   }
-  setTimeout(backupLoop, 30_000)
+  setTimeout(scbLoop, 60_000)
 }
 
 writeHostConf()
-await pollBackup().catch((e) => log(`Fehler beim Backup-Abgleich: ${e.message}`))
-setTimeout(backupLoop, 30_000)
+await scbLoop()
 loop()

@@ -14,25 +14,21 @@ const shape = z.looseObject({
   notifyBackOnline: z.boolean().catch(true),
   notifyChannelClosed: z.boolean().catch(true),
   notifyLndDown: z.boolean().catch(true),
-  notifyOnStart: z.boolean().catch(true),
 
-  // Daily StartOS backup, carried out by the server helper (server-helfer/)
-  backupEnabled: z.boolean().catch(false),
-  backupTime: z
+  // Channel backup (channel.backup) to a USB stick, copied by server-helfer/
+  scbEnabled: z.boolean().catch(true),
+  scbOnChange: z.boolean().catch(true),
+  scbTime: z
     .string()
     .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
     .catch('04:00'),
-  backupAll: z.boolean().catch(false),
-  backupPackages: z
-    .array(z.string().regex(/^[a-z0-9-]+$/))
-    .catch(['lnd', 'ride-the-lightning']),
-  backupTarget: z
+  scbTarget: z
     .string()
-    .regex(/^(auto|(disk|cifs)-[A-Za-z0-9/_.:-]{1,100})$/)
+    .regex(/^(auto|[A-Za-z0-9-]{1,64})$/)
     .catch('auto'),
-  backupMaxWaitMinutes: z.number().int().min(10).max(1440).catch(180),
+  scbKeep: z.number().int().min(1).max(365).catch(30),
 
-  // Manual quiet window. Checks also pause automatically while a backup runs.
+  // Manual quiet window (e.g. while a StartOS backup stops LND)
   quietEnabled: z.boolean().catch(false),
   quietStart: z
     .string()
