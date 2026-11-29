@@ -10,7 +10,8 @@ export const dependencies = sdk.Dependencies.of().addDependency(
     },
     // First LND release that publishes the read-only credential tier
     versionRange: '>=0.21.6-beta:3',
-    kind: 'running',
-    healthChecks: ['lnd'],
+    // 'exists', not 'running': the watcher must keep running when LND stops,
+    // otherwise it could not report exactly that.
+    kind: 'exists',
   }),
 )
