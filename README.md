@@ -1,13 +1,13 @@
 # LND-Wächter für StartOS
 
-Eine eigene StartOS-App, die deine LND-Kanäle überwacht und dir per **Nostr-DM** Bescheid gibt, wenn etwas nicht passt. Dazu gibt es ein Skript für das **tägliche StartOS-Backup auf einen USB-Stick** mit Rückmeldung per Nostr-DM.
+Eine eigene StartOS-App, die deine LND-Kanäle überwacht und dir per **Nostr-DM (NIP-17)** Bescheid gibt, wenn etwas nicht passt. Außerdem steuert sie das **tägliche Backup von LND und Ride The Lightning auf einen USB-Stick** am Server, mit Ergebnis per DM.
 
 | Teil | Was es macht | Wo es läuft |
 |---|---|---|
-| **App „LND-Wächter“** | prüft die Kanäle (Standard: alle 15 Min.), DM bei offline / wieder online / Kanal weg / LND antwortet nicht, Einstellungen direkt in StartOS | als App in StartOS |
-| **`startos-backup-skript/`** | tägliches StartOS-Backup auf den USB-Stick + DM mit dem Ergebnis | direkt auf dem Server (Cron) |
+| **App „LND-Wächter“** | Kanal-Prüfung (Standard alle 15 Min.), DMs, alle Einstellungen inkl. Backup, Knopf „Backup jetzt starten“ | als App in StartOS |
+| **`server-helfer/`** | führt das Backup aus, wenn die App es sagt | einmal auf dem Server installiert (Cron) |
 
-Warum zwei Teile? Eine StartOS-App läuft abgeschottet in ihrem eigenen Container und darf kein Server-Backup starten. Das kann nur das System selbst.
+Warum der Helfer? Eine StartOS-App läuft abgeschottet in ihrem eigenen Container und darf kein Server-Backup starten. Der Helfer macht genau das und sonst nichts, eingestellt wird alles in der App.
 
 ---
 
@@ -37,11 +37,13 @@ Bei jeder Änderung am Code baut GitHub automatisch eine neue Datei. Die install
 
 ---
 
-## 2. Tägliches Backup auf den USB-Stick (optional)
+## 2. Tägliches Backup auf den USB-Stick
 
-Die Anleitung steht in [`startos-backup-skript/README.md`](startos-backup-skript/README.md).
+1. Den Backup-Helfer einmal auf dem Server installieren: Anleitung in [`server-helfer/README.md`](server-helfer/README.md).
+2. In der App **Backup-Einstellungen** öffnen: *Tägliches Backup* an, Uhrzeit, **LND** und **Ride The Lightning** anhaken, USB-Stick wählen.
+3. Zum Testen **Backup jetzt starten**.
 
-**Wichtig:** Stell die **Ruhezeit** der App (Aktion *Einstellungen*) auf dieselbe Uhrzeit wie das Backup. Standard bei beiden ist 04:00 Uhr. Dann gibt es keinen Fehlalarm, während StartOS LND für das Backup kurz stoppt. Dauert dein Backup länger als 60 Minuten, mach die Ruhezeit länger oder sichere nur LND (`BACKUP_PAKETE="lnd"`).
+Während des Backups pausiert die Kanal-Prüfung automatisch, du bekommst also keine Fehlalarme.
 
 **Tipp:** Die LND-App von Start9 kann zusätzlich die Kanal-Sicherung (`channel.backup`) laufend auf einen anderen Speicher legen (Google Drive, Dropbox, Nextcloud, SFTP oder E-Mail). Das findest du in LND unter der Aktion **Configure Continuous Backups**.
 
@@ -54,6 +56,7 @@ Das Paket folgt dem StartOS-0.4-Format (`@start9labs/start-sdk`).
 - `startos/`: Paketdefinition (Manifest, Start, Aktionen, Einstellungs-Dateien)
 - `app/`: das Überwachungsprogramm (Node.js, `nostr-tools`)
 - `Dockerfile`: Container-Image der App
+- `server-helfer/`: Cron-Skript auf dem Host; Austausch mit der App nur über einfache `key=value`-Dateien im App-Volume (`backup-host.conf`, `backupRequest.json` → `host-status.txt`, `backup-result.txt`). Nichts davon wird ausgeführt oder per `source` geladen.
 - `.github/workflows/build.yml`: baut `x86_64` und `aarch64` bei jedem Push auf `main`
 
 Der Wächter nutzt LNDs **read-only**-Zugang (`public/readonly`: `readonly.macaroon`) und die REST-Schnittstelle über die interne StartOS-Bridge.

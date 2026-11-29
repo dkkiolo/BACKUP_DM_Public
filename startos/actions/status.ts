@@ -59,6 +59,31 @@ export const status = sdk.Action.withoutInput(
       }
     }
 
+    lines.push('', '### Backup', '')
+    if (c?.backupEnabled) {
+      lines.push(
+        `**Täglich um:** ${c.backupTime} · **Dienste:** ${c.backupAll ? 'alle' : c.backupPackages.join(', ')} · **Ziel:** ${c.backupTarget === 'auto' ? 'automatisch (USB)' : c.backupTarget}`,
+      )
+    } else {
+      lines.push('Tägliches Backup ist **aus** (Aktion *Backup-Einstellungen*).')
+    }
+    if (s.backupRunning) lines.push('⏳ **Gerade läuft ein Backup.**')
+    if (s.lastBackup) {
+      const icon =
+        s.lastBackup.state === 'ok' ? '✅' : s.lastBackup.state === 'error' ? '❌' : '⚠️'
+      lines.push(
+        `**Letztes Backup:** ${icon} ${s.lastBackup.time}${s.lastBackup.minutes ? ` (${s.lastBackup.minutes} min)` : ''} – ${s.lastBackup.message}`,
+      )
+    }
+    lines.push(
+      s.helperOk
+        ? `**Backup-Helfer auf dem Server:** ✅ aktiv (zuletzt ${s.helperLastSeen})`
+        : `**Backup-Helfer auf dem Server:** ❌ ${s.helperLastSeen ? `zuletzt gesehen ${s.helperLastSeen}` : 'noch nie gemeldet – bitte installieren (siehe Anleitung)'}`,
+    )
+    if (s.backupTargets.length) {
+      lines.push(`**Gefundene Backup-Ziele:** ${s.backupTargets.join(', ')}`)
+    }
+
     lines.push('', '### Nostr', '')
     lines.push(`**Empfänger:** ${c?.recipientNpub ? c.recipientNpub : '⚠️ noch nicht eingetragen'}`)
     if (s.lastDm) lines.push(`**Letzte DM:** ${s.lastDm}`)

@@ -28,6 +28,21 @@ const shape = z.looseObject({
   lastDm: z.string().catch(''),
   lastDmError: z.string().catch(''),
   events: z.array(event).catch([]),
+
+  // Backup (reported by the server helper through the volume)
+  helperOk: z.boolean().catch(false),
+  helperLastSeen: z.string().catch(''),
+  backupTargets: z.array(z.string()).catch([]),
+  backupRunning: z.boolean().catch(false),
+  lastBackup: z
+    .looseObject({
+      state: z.string().catch(''),
+      time: z.string().catch(''),
+      minutes: z.string().catch(''),
+      message: z.string().catch(''),
+    })
+    .nullable()
+    .catch(null),
 })
 
 export type Status = z.infer<typeof shape>

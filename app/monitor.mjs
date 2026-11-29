@@ -153,6 +153,119 @@ async function notify(text) {
   }
 }
 
+// ---------- backup: exchange with the server helper ---------------------
+// The helper (server-helfer/helfer.sh) runs on the StartOS host, finds this
+// volume by the marker file, reads backup-host.conf + backupRequest.json and
+// writes host-status.txt + backup-result.txt. Plain key=value files only.
+const MARKER = '.lnd-waechter-volume'
+const HOST_CONF = 'backup-host.conf'
+const HOST_STATUS = 'host-status.txt'
+const BACKUP_RESULT = 'backup-result.txt'
+const HELPER_STALE_S = 15 * 60
+const AFTER_BACKUP_PAUSE_S = 10 * 60
+const startedAt = Date.now() / 1000
+
+const validPkg = (p) => /^[a-z0-9-]+$/.test(p)
+
+function writeHostConf() {
+  const pkgs = cfg.backupAll ? '' : (cfg.backupPackages || []).filter(validPkg).join(',')
+  const lines = [
+    '# Geschrieben von LND-Waechter - nicht von Hand aendern',
+    `enabled=${cfg.backupEnabled ? 'true' : 'false'}`,
+    `time=${/^([01]\d|2[0-3]):[0-5]\d$/.test(cfg.backupTime || '') ? cfg.backupTime : '04:00'}`,
+    `timezone=${/^[A-Za-z0-9_+/-]{1,40}$/.test(tz) ? tz : 'Europe/Berlin'}`,
+    `packages=${pkgs}`,
+    `target=${/^(auto|(disk|cifs)-[A-Za-z0-9/_.:-]{1,100})$/.test(cfg.backupTarget || '') ? cfg.backupTarget : 'auto'}`,
+    `maxwait=${Math.max(10, Math.min(1440, Number(cfg.backupMaxWaitMinutes) || 180))}`,
+    '',
+  ]
+  try {
+    const tmp = path(`.${HOST_CONF}.tmp`)
+    writeFileSync(tmp, lines.join('\n'), { mode: 0o644 })
+    renameSync(tmp, path(HOST_CONF))
+    writeFileSync(path(MARKER), `lnd-waechter\n${new Date().toISOString()}\n`, { mode: 0o644 })
+  } catch (e) {
+    log(`Konnte Backup-Einstellungen nicht schreiben: ${e.message}`)
+  }
+}
+
+function readKv(f) {
+  try {
+    const out = {}
+    for (const line of readFileSync(path(f), 'utf8').split('\n')) {
+      const i = line.indexOf('=')
+      if (i > 0 && !line.startsWith('#')) out[line.slice(0, i).trim()] = line.slice(i + 1).trim()
+    }
+    return out
+  } catch {
+    return null
+  }
+}
+
+let backupPaused = false
+
+async function pollBackup() {
+  const nowS = Date.now() / 1000
+  const host = readKv(HOST_STATUS)
+  const res = readKv(BACKUP_RESULT)
+
+  // Is the helper alive?
+  const seen = Number(host?.lastseen) || 0
+  status.helperLastSeen = seen ? fmt(new Date(seen * 1000)) : ''
+  status.backupTargets = String(host?.targets || '')
+    .split(/\s+/)
+    .filter((t) => /^(disk|cifs)-/.test(t))
+
+  // Is a backup running right now (or did one just finish)?
+  const resId = Number(res?.id) || 0
+  const maxWaitS = (Math.max(10, Number(cfg.backupMaxWaitMinutes) || 180) + 60) * 60
+  const running = res?.state === 'running' && nowS - resId < maxWaitS
+  const finished = Number(res?.finished) || 0
+  status.backupRunning = running
+  backupPaused = running || (finished > 0 && nowS - finished < AFTER_BACKUP_PAUSE_S)
+
+  const helperOk = seen > 0 && (nowS - seen <= HELPER_STALE_S || running)
+  status.helperOk = helperOk
+
+  if (cfg.backupEnabled && !helperOk && nowS - startedAt > HELPER_STALE_S && !state.helperAlerted) {
+    state.helperAlerted = true
+    addEvent('Backup-Helfer meldet sich nicht')
+    await notify(
+      '⚠️ Der Backup-Helfer auf deinem Start9 meldet sich nicht – das tägliche Backup läuft so nicht.\nNach einem StartOS-Update muss er neu installiert werden (siehe Anleitung, Abschnitt „Backup-Helfer“).',
+    )
+  } else if (helperOk && state.helperAlerted) {
+    state.helperAlerted = false
+    addEvent('Backup-Helfer ist wieder aktiv')
+  }
+
+  // A new final result?
+  if (res && resId && ['ok', 'error', 'unclear'].includes(res.state) && String(resId) !== String(state.lastBackupNotified || '')) {
+    state.lastBackupNotified = String(resId)
+    const what = res.packages ? res.packages.replace(/,/g, ', ') : 'alle Dienste'
+    const mins = res.minutes ? `, ${res.minutes} min` : ''
+    status.lastBackup = {
+      state: res.state,
+      time: fmt(new Date(resId * 1000)),
+      minutes: res.minutes || '',
+      message: res.message || '',
+    }
+    addEvent(`Backup: ${res.state} – ${res.message || ''}`)
+    const text =
+      res.state === 'ok'
+        ? `✅ Backup erfolgreich (${what}${mins})\nZiel: ${res.target || 'USB'}`
+        : res.state === 'error'
+          ? `❌ Backup FEHLGESCHLAGEN (${what})\n${res.message || 'Details: StartOS > Benachrichtigungen'}`
+          : `⚠️ Backup-Ergebnis unklar (${what})\n${res.message || 'Bitte in StartOS > Benachrichtigungen nachsehen.'}`
+    await notify(`${text}\nDie Kanal-Prüfung startet in ca. 10 Minuten wieder.`)
+  } else if (running && String(resId) !== String(state.lastBackupStartSeen || '')) {
+    state.lastBackupStartSeen = String(resId)
+    addEvent('Backup gestartet')
+    log('Backup läuft – Kanal-Prüfung pausiert')
+  }
+
+  save()
+}
+
 // ---------- the check -------------------------------------------------
 let firstRun = true
 
@@ -161,11 +274,13 @@ async function check() {
   const startLine = firstRun && cfg.notifyOnStart ? '✅ LND-Wächter läuft' : null
   firstRun = false
 
-  status.quiet = inQuietWindow(now)
+  status.quiet = backupPaused || inQuietWindow(now)
   if (status.quiet) {
-    log('Ruhezeit – keine Prüfung')
+    log(backupPaused ? 'Backup läuft – keine Prüfung' : 'Ruhezeit – keine Prüfung')
     save()
-    if (startLine) await notify(`${startLine} (gerade Ruhezeit, Prüfung danach).`)
+    if (startLine) {
+      await notify(`${startLine} (${backupPaused ? 'gerade läuft ein Backup' : 'gerade Ruhezeit'}, Prüfung danach).`)
+    }
     save()
     return
   }
@@ -327,4 +442,16 @@ async function loop() {
   setTimeout(loop, intervalMs)
 }
 
+async function backupLoop() {
+  try {
+    await pollBackup()
+  } catch (e) {
+    log(`Fehler beim Backup-Abgleich: ${e.message}`)
+  }
+  setTimeout(backupLoop, 30_000)
+}
+
+writeHostConf()
+await pollBackup().catch((e) => log(`Fehler beim Backup-Abgleich: ${e.message}`))
+setTimeout(backupLoop, 30_000)
 loop()

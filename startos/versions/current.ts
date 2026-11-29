@@ -1,12 +1,12 @@
 import { IMPOSSIBLE, VersionInfo } from '@start9labs/start-sdk'
 
 export const current = VersionInfo.of({
-  version: '1.0.0:1',
+  version: '1.1.0:1',
   releaseNotes: {
     en_US:
-      'First release: channel monitoring with encrypted Nostr DMs, settings, status and test actions.',
+      'Daily StartOS backup (e.g. LND and Ride The Lightning to a USB stick) controlled from the app, "Backup now" action, result as Nostr DM. Channel checks pause automatically while a backup runs. Requires the server helper (server-helfer/).',
     de_DE:
-      'Erste Version: Kanal-Überwachung mit verschlüsselten Nostr-DMs, Einstellungen, Status- und Test-Aktion.',
+      'Tägliches StartOS-Backup (z. B. LND und Ride The Lightning auf den USB-Stick) direkt aus der App steuern, Aktion „Backup jetzt starten“, Ergebnis als Nostr-DM. Die Kanal-Prüfung pausiert während eines Backups automatisch. Benötigt den Server-Helfer (server-helfer/).',
   },
   migrations: {
     up: async ({ effects }) => {},

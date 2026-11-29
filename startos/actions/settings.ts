@@ -99,10 +99,10 @@ export const inputSpec = InputSpec.of({
     default: true,
   }),
   quietEnabled: Value.toggle({
-    name: 'Ruhezeit verwenden',
+    name: 'Zusätzliche Ruhezeit verwenden',
     description:
-      'In der Ruhezeit wird nicht geprüft. Gedacht für das nächtliche StartOS-Backup, bei dem LND kurz gestoppt wird.',
-    default: true,
+      'In der Ruhezeit wird nicht geprüft. Während eines Backups über die App pausiert die Prüfung automatisch – die Ruhezeit brauchst du nur für Backups, die du anders startest.',
+    default: false,
   }),
   quietStart: Value.text({
     name: 'Ruhezeit beginnt um',

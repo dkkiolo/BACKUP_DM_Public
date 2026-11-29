@@ -3,7 +3,7 @@ name: App bauen
 on:
   push:
     branches: ['main']
-    paths-ignore: ['*.md', 'startos-backup-skript/**']
+    paths-ignore: ['*.md', 'server-helfer/**']
   workflow_dispatch:
 
 permissions: {}
