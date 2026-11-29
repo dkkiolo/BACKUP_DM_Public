@@ -1,49 +1,36 @@
 # Backup-Helfer für LND-Wächter
 
-Der Helfer kopiert die **Kanal-Sicherung deines LND** (`channel.backup`) auf den **USB-Stick**, der im Start9-Server steckt:
+Der Helfer läuft direkt auf dem Start9-Server und macht zwei Dinge, die eine App nicht darf:
 
-- **sofort**, wenn sich deine Kanäle ändern (Kanal geöffnet oder geschlossen)
-- **einmal täglich** zur eingestellten Uhrzeit (wird nachgeholt, falls der Server da aus war)
-- **auf Knopfdruck** in der App: *Kanal-Sicherung jetzt speichern*
+1. **Tägliches StartOS-Backup** (z. B. von LND mit Wallet, Seed und Kanälen) auf den USB-Stick, zur eingestellten Uhrzeit oder per Knopf *StartOS-Backup jetzt starten*. Nur damit lässt sich LND auf StartOS komplett wiederherstellen. Dafür braucht er **einmal dein StartOS-Passwort**, das root-only auf dem Server liegt und nie in der App.
+2. **Kanal-Sicherung** (`channel.backup`) auf den USB-Stick: sofort bei jeder Kanal-Änderung, täglich und per Knopf. LND läuft dabei weiter.
 
-LND läuft dabei ganz normal weiter. Eingestellt wird alles in der App unter **Kanal-Sicherung (USB)**. Das Ergebnis kommt per Nostr-DM, und darin steht auch immer, wie es Lightning gerade geht.
+Eingestellt wird alles in der App unter **StartOS-Backup (täglich)** und **Kanal-Sicherung (USB)**. Jedes Ergebnis kommt per Nostr-DM.
 
-**Warum ein Helfer?** Eine StartOS-App läuft abgeschottet und kommt nicht an USB-Sticks. Die App holt die Sicherung von LND, der Helfer legt sie auf den Stick. Er braucht dafür **kein Passwort**.
+## Installation / Aktualisierung (ca. 5 Minuten)
 
-## Installation (ca. 5 Minuten, nur einmal)
+Im Heimnetz per SSH auf den Server: `ssh start9@DEIN-SERVER.local`. Dann diese drei Befehle nacheinander:
 
-### 1. Vorbereitung
-- Die App **LND-Wächter** ist installiert und läuft.
-- **USB-Stick:** Er steckt im Server und ist mit **exFAT, FAT32, NTFS oder ext4** formatiert (so wie die meisten Sticks ab Werk).
-
-### 2. Ordner auf den Server kopieren
-Repository herunterladen (grüner Knopf **Code → Download ZIP**) und entpacken. Dann in der Windows-PowerShell, im Ordner, in dem `server-helfer` liegt:
+**1. Passwort vorab eingeben** (fragt erst nach dem `sudo`-Passwort, dann nach dem StartOS-Passwort, das für das Backup benutzt wird; die Eingabe ist unsichtbar):
 ```
-scp -r server-helfer start9@DEIN-SERVER.local:~/
-ssh start9@DEIN-SERVER.local
+sudo -v && read -rsp "StartOS-Passwort: " P && echo && printf '%s\n' "$P" | sudo tee /run/lwh-pw >/dev/null && sudo chmod 600 /run/lwh-pw; unset P
 ```
-`DEIN-SERVER.local` ist die lokale Adresse aus StartOS (z. B. `mutig-otter.local`).
 
-### 3. Installieren
+**2. Helfer dauerhaft installieren** (eine lange Zeile, komplett kopieren):
 ```
-sudo cp -r ~/server-helfer /run/
-sudo /usr/lib/startos/scripts/chroot-and-upgrade
-bash /run/server-helfer/install.sh
-exit
+sudo sh -c 'exec 3</run/lwh-pw; rm -f /run/lwh-pw; setsid nohup /usr/lib/startos/scripts/chroot-and-upgrade "mkdir -p /root/server-helfer && cd /root/server-helfer && curl -fsSLO https://raw.githubusercontent.com/dkkiolo/BACKUP_DM_Public/main/server-helfer/helfer.sh && curl -fsSLO https://raw.githubusercontent.com/dkkiolo/BACKUP_DM_Public/main/server-helfer/install.sh && bash install.sh --neues-passwort" <&3 >/home/start9/upgrade.log 2>&1 &'
 ```
-- **chroot-and-upgrade** ist der Persistenz-Modus: Ohne ihn ist der Helfer nach dem nächsten Neustart wieder weg.
-- **exit** startet den Server neu.
+Das läuft im Hintergrund weiter, auch wenn die Verbindung abreißt. Am Ende **startet der Server von selbst neu** (nach ein paar Minuten).
 
-Falls `/run/server-helfer` im Persistenz-Modus nicht zu sehen ist: `bash /home/start9/server-helfer/install.sh`
+**3. Nach dem Neustart prüfen** (wieder per SSH einloggen):
+```
+ls /usr/local/lib/lnd-waechter-helfer && sudo crontab -l && sudo ls -l /root/.lnd-waechter-helfer/
+```
+Es sollten `helfer.sh`, eine Zeile mit `lnd-waechter-helfer` und eine Datei `backup.password` erscheinen.
 
-### 4. Prüfen
-1. **LND-Wächter → Status anzeigen**: Nach 1–2 Minuten steht dort **Backup-Helfer: ✅ aktiv** und dein Stick bei *Gefundene USB-Sticks*.
-2. **Kanal-Sicherung jetzt speichern**: Kurz danach kommt die DM, z. B.:
-   ```
-   🟢 Lightning: alles ok – 3/3 Kanäle online
-   💾 Kanal-Sicherung auf USB-Stick: ok (von Hand gestartet, 3 Kanäle)
-   Datei: LND-Kanal-Sicherung/channel-2026-11-29_1547.backup
-   ```
+In der App unter **Status anzeigen** steht dann „Backup-Helfer: ✅ aktiv“, und beim StartOS-Backup gibt es keine Passwort-Warnung mehr.
+
+**Nach einem StartOS-Update** kann der Helfer weg sein. Dann schickt dir die App eine DM, und du wiederholst Schritt 1–3.
 
 ## Was liegt auf dem Stick?
 Im Ordner `LND-Kanal-Sicherung`:
@@ -60,7 +47,6 @@ Die Datei ist mit deinem LND-Wallet-Schlüssel verschlüsselt und nur mit **dems
 **Im Ernstfall:** StartOS-Backup wiederherstellen → in LND **Kanäle aus Datei wiederherstellen** mit der **neuesten** `channel.backup` von diesem Stick. So kommen auch Kanäle zurück, die nach dem StartOS-Backup geöffnet wurden. Deren Partner schließen sie, das Guthaben kommt on-chain zurück.
 
 ## Gut zu wissen
-- **Nach einem StartOS-Update:** Ist der Helfer danach weg, schickt dir die App eine DM („Backup-Helfer meldet sich nicht“). Dann Schritt 3 wiederholen.
 - **Stick fehlt:** Du bekommst eine Fehler-DM. Er wird nicht jede Minute neu versucht, sondern erst bei der nächsten Änderung, zur täglichen Zeit oder auf Knopfdruck.
 - **Log auf dem Server:** `sudo tail -n 30 /var/log/lnd-waechter-helfer.log`
 - **Sicherheit:** Der Helfer führt nichts aus, was die App schreibt. Jeder Wert wird streng geprüft. Eingehängt werden nur USB-Datenträger, auf denen sonst nichts eingehängt ist, also nie die StartOS-Systemplatte.

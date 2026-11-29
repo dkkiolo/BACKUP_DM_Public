@@ -178,6 +178,8 @@ const MARKER = '.lnd-waechter-volume'
 const HOST_CONF = 'backup-host.conf'
 const HOST_STATUS = 'host-status.txt'
 const BACKUP_RESULT = 'backup-result.txt'
+const SOS_RESULT = 'startos-backup-result.txt'
+const AFTER_SOS_PAUSE_S = 10 * 60
 const SCB_DIR = 'kanal-sicherung'
 const HELPER_STALE_S = 15 * 60
 const startedAt = Date.now() / 1000
@@ -191,6 +193,11 @@ function writeHostConf() {
     `timezone=${/^[A-Za-z0-9_+/-]{1,40}$/.test(tz) ? tz : 'Europe/Berlin'}`,
     `target=${/^(auto|[A-Za-z0-9-]{1,64})$/.test(cfg.scbTarget || '') ? cfg.scbTarget : 'auto'}`,
     `keep=${Math.max(1, Math.min(365, Number(cfg.scbKeep) || 30))}`,
+    `sos_enabled=${cfg.sosEnabled ? 'true' : 'false'}`,
+    `sos_time=${/^([01]\d|2[0-3]):[0-5]\d$/.test(cfg.sosTime || '') ? cfg.sosTime : '03:30'}`,
+    `sos_packages=${cfg.sosAll ? '' : (cfg.sosPackages || ['lnd']).filter((p) => /^[a-z0-9-]+$/.test(p)).join(',')}`,
+    `sos_target=${/^(auto|(disk|cifs)-[A-Za-z0-9/_.:-]{1,100})$/.test(cfg.sosTarget || '') ? cfg.sosTarget : 'auto'}`,
+    `sos_maxwait=${Math.max(10, Math.min(1440, Number(cfg.sosMaxWaitMinutes) || 120))}`,
     '',
   ]
   try {
@@ -265,6 +272,8 @@ async function fetchScb() {
 const reasonText = (r) =>
   r === 'aenderung' ? 'Kanäle haben sich geändert' : r === 'manuell' ? 'von Hand gestartet' : 'tägliche Sicherung'
 
+let backupPaused = false
+
 async function pollHelper() {
   const nowS = Date.now() / 1000
   const host = readKv(HOST_STATUS)
@@ -282,10 +291,48 @@ async function pollHelper() {
     })
     .filter((d) => /^[A-Za-z0-9-]{1,64}$/.test(d.uuid))
 
-  const helperOk = seen > 0 && nowS - seen <= HELPER_STALE_S
+  status.helperHasPassword = host?.password === 'yes'
+  status.sosTargets = String(host?.targets || '')
+    .split(/\s+/)
+    .filter((t) => /^(disk|cifs)-/.test(t))
+
+  // StartOS backup: running? just finished? new result?
+  const sos = readKv(SOS_RESULT)
+  const sosId = Number(sos?.id) || 0
+  const sosMaxS = (Math.max(10, Number(cfg.sosMaxWaitMinutes) || 120) + 60) * 60
+  const sosRunning = sos?.state === 'running' && nowS - sosId < sosMaxS
+  const sosFinished = Number(sos?.finished) || 0
+  status.sosRunning = sosRunning
+  backupPaused = sosRunning || (sosFinished > 0 && nowS - sosFinished < AFTER_SOS_PAUSE_S)
+
+  const helperOk = seen > 0 && (nowS - seen <= HELPER_STALE_S || sosRunning)
   status.helperOk = helperOk
 
-  if (cfg.scbEnabled !== false && !helperOk && nowS - startedAt > HELPER_STALE_S && !state.helperAlerted) {
+  if (sos && sosId && ['ok', 'error', 'unclear'].includes(sos.state) && String(sosId) !== String(state.lastSosNotified || '')) {
+    state.lastSosNotified = String(sosId)
+    const what = sos.packages ? sos.packages.replace(/,/g, ', ') : 'alle Dienste'
+    status.lastSos = {
+      state: sos.state,
+      time: fmt(new Date(sosId * 1000)),
+      minutes: sos.minutes || '',
+      message: sos.message || '',
+    }
+    addEvent(`StartOS-Backup: ${sos.state} – ${sos.message || ''}`)
+    const why = sos.reason === 'manuell' ? 'von Hand gestartet' : 'tägliches Backup'
+    const text =
+      sos.state === 'ok'
+        ? `🗄️ StartOS-Backup: ok (${what}, ${why}${sos.minutes ? `, ${sos.minutes} min` : ''})\nZiel: ${sos.target || 'USB'}`
+        : sos.state === 'error'
+          ? `❌ StartOS-Backup FEHLGESCHLAGEN (${what}, ${why})\n${sos.message || 'Details: StartOS > Benachrichtigungen'}`
+          : `⚠️ StartOS-Backup: Ergebnis unklar (${what}, ${why})\n${sos.message || 'Bitte unter StartOS > Benachrichtigungen nachsehen.'}`
+    await notify(`${lightningLine()}\n${text}\nDie Kanal-Prüfung läuft in ca. 10 Minuten wieder an.`)
+  } else if (sosRunning && String(sosId) !== String(state.lastSosStartSeen || '')) {
+    state.lastSosStartSeen = String(sosId)
+    addEvent('StartOS-Backup gestartet')
+    log('StartOS-Backup läuft – Kanal-Prüfung pausiert')
+  }
+
+  if ((cfg.scbEnabled !== false || cfg.sosEnabled) && !helperOk && nowS - startedAt > HELPER_STALE_S && !state.helperAlerted) {
     state.helperAlerted = true
     addEvent('Backup-Helfer meldet sich nicht')
     await notify(
@@ -323,9 +370,9 @@ async function pollHelper() {
 async function check() {
   const now = new Date()
 
-  status.quiet = inQuietWindow(now)
+  status.quiet = backupPaused || inQuietWindow(now)
   if (status.quiet) {
-    log('Ruhezeit – keine Prüfung')
+    log(backupPaused ? 'StartOS-Backup läuft – keine Prüfung' : 'Ruhezeit – keine Prüfung')
     save()
     save()
     return
@@ -492,6 +539,13 @@ function dailyReportText() {
     for (const c of status.offline || []) lines.push(`   • offline: ${c.name} (${sats(c.capacity)}, seit ${c.since})`)
   } else if (status.lastError) {
     lines.push(`Grund: ${status.lastError}`)
+  }
+  if (cfg.sosEnabled) {
+    const o = status.lastSos
+    if (o && o.state === 'ok') lines.push(`🗄️ StartOS-Backup: ok – zuletzt ${o.time}`)
+    else if (o) lines.push(`🗄️ StartOS-Backup: ${o.state === 'error' ? '❌' : '⚠️'} ${o.time} – ${o.message}`)
+    else lines.push('🗄️ StartOS-Backup: noch keins')
+    if (status.helperOk && !status.helperHasPassword) lines.push('⚠️ Im Backup-Helfer fehlt das StartOS-Passwort')
   }
   if (cfg.scbEnabled !== false) {
     const b = status.lastBackup

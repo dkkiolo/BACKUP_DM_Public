@@ -5,9 +5,9 @@ Eine eigene StartOS-App, die deine LND-Kanäle überwacht und dir per **Nostr-DM
 | Teil | Was es macht | Wo es läuft |
 |---|---|---|
 | **App „LND-Wächter“** | Kanal-Prüfung (Standard alle 15 Min.), DMs, holt die Kanal-Sicherung von LND, alle Einstellungen | als App in StartOS |
-| **`server-helfer/`** | kopiert die Kanal-Sicherung auf den USB-Stick | einmal auf dem Server installiert (Cron) |
+| **`server-helfer/`** | macht das tägliche StartOS-Backup und kopiert die Kanal-Sicherung auf den USB-Stick | einmal auf dem Server installiert (Cron) |
 
-Warum der Helfer? Eine StartOS-App läuft abgeschottet in ihrem eigenen Container und kommt nicht an USB-Sticks. Der Helfer macht genau das und sonst nichts, eingestellt wird alles in der App.
+Warum der Helfer? Eine StartOS-App läuft abgeschottet in ihrem eigenen Container, darf kein Server-Backup starten und kommt nicht an USB-Sticks. Der Helfer macht genau das und sonst nichts, eingestellt wird alles in der App.
 
 ---
 
@@ -37,7 +37,13 @@ Bei jeder Änderung am Code baut GitHub automatisch eine neue Datei. Die install
 
 ---
 
-## 2. Kanal-Sicherung auf den USB-Stick
+## 2. Backups auf den USB-Stick
+
+Zwei Dinge ergänzen sich:
+- **StartOS-Backup (täglich)**: LND komplett mit Wallet, Seed und Kanälen. Nur damit lässt sich LND auf StartOS wiederherstellen.
+- **Kanal-Sicherung (USB)**: die `channel.backup`, sofort bei jeder Kanal-Änderung. Sie holt im Ernstfall auch Kanäle zurück, die nach dem letzten StartOS-Backup geöffnet wurden.
+
+### Einrichten
 
 1. Den Backup-Helfer einmal auf dem Server installieren: Anleitung in [`server-helfer/README.md`](server-helfer/README.md).
 2. In der App **Kanal-Sicherung (USB)** öffnen. Standardmäßig ist alles schon an: sofort bei Änderung + täglich 04:00 Uhr, Stick automatisch.

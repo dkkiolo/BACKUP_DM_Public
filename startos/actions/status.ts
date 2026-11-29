@@ -59,6 +59,26 @@ export const status = sdk.Action.withoutInput(
       }
     }
 
+    lines.push('', '### StartOS-Backup (täglich)', '')
+    if (c?.sosEnabled) {
+      lines.push(
+        `**An** · täglich um ${c.sosTime} · **Dienste:** ${c.sosAll ? 'alle' : c.sosPackages.join(', ')} · **Ziel:** ${c.sosTarget === 'auto' ? 'automatisch (USB)' : c.sosTarget}`,
+      )
+    } else {
+      lines.push('Tägliches StartOS-Backup ist **aus** (Aktion *StartOS-Backup (täglich)*).')
+    }
+    if (s.sosRunning) lines.push('⏳ **Gerade läuft ein StartOS-Backup** – die Kanal-Prüfung pausiert.')
+    if (s.lastSos) {
+      const icon = s.lastSos.state === 'ok' ? '✅' : s.lastSos.state === 'error' ? '❌' : '⚠️'
+      lines.push(
+        `**Letztes StartOS-Backup:** ${icon} ${s.lastSos.time}${s.lastSos.minutes ? ` (${s.lastSos.minutes} min)` : ''} – ${s.lastSos.message}`,
+      )
+    }
+    if (s.helperOk && !s.helperHasPassword) {
+      lines.push('⚠️ Im Backup-Helfer ist **kein StartOS-Passwort** hinterlegt – ohne das klappt das StartOS-Backup nicht.')
+    }
+    if (s.sosTargets.length) lines.push(`**Gefundene Backup-Ziele:** ${s.sosTargets.join(', ')}`)
+
     lines.push('', '### Kanal-Sicherung (USB)', '')
     if (c?.scbEnabled) {
       lines.push(

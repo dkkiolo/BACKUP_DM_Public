@@ -45,6 +45,18 @@ const shape = z.looseObject({
       }),
     )
     .catch([]),
+  helperHasPassword: z.boolean().catch(false),
+  sosTargets: z.array(z.string()).catch([]),
+  sosRunning: z.boolean().catch(false),
+  lastSos: z
+    .looseObject({
+      state: z.string().catch(''),
+      time: z.string().catch(''),
+      minutes: z.string().catch(''),
+      message: z.string().catch(''),
+    })
+    .nullable()
+    .catch(null),
   lastBackup: z
     .looseObject({
       state: z.string().catch(''),

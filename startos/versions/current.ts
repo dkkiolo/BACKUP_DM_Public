@@ -1,12 +1,12 @@
 import { IMPOSSIBLE, VersionInfo } from '@start9labs/start-sdk'
 
 export const current = VersionInfo.of({
-  version: '1.3.1:1',
+  version: '1.4.0:1',
   releaseNotes: {
     en_US:
-      'Fix: the channel backup was copied to the USB stick every minute, because LND encrypts each export differently. A new copy is now made only when the set of channels changes (plus the daily copy).',
+      'Daily full StartOS backup (e.g. LND with wallet, seed and channels) to the USB stick, in addition to the channel backup. New actions "StartOS-Backup (täglich)" and "StartOS-Backup jetzt starten", result as DM, channel checks pause during the backup. Requires the updated server helper with the StartOS password.',
     de_DE:
-      'Fehlerbehebung: Die Kanal-Sicherung wurde jede Minute auf den USB-Stick kopiert, weil LND jede Abfrage anders verschlüsselt. Jetzt wird nur noch kopiert, wenn sich die Kanäle ändern (plus die tägliche Kopie).',
+      'Tägliches vollständiges StartOS-Backup (z. B. LND mit Wallet, Seed und Kanälen) auf den USB-Stick, zusätzlich zur Kanal-Sicherung. Neue Aktionen „StartOS-Backup (täglich)“ und „StartOS-Backup jetzt starten“, Ergebnis per DM, die Kanal-Prüfung pausiert während des Backups. Benötigt den aktualisierten Server-Helfer mit StartOS-Passwort.',
   },
   migrations: {
     up: async ({ effects }) => {},

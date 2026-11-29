@@ -27,6 +27,8 @@ Dein Nostr-Client muss NIP-17-Nachrichten anzeigen können (z. B. Amethyst oder 
 - **Einstellungen**: npub, Relays, Prüfintervall, wann gemeldet wird, Erinnerungen und Ruhezeit. Nach dem Speichern startet die App neu und übernimmt alles.
 - **Status anzeigen**: letzte Prüfung, Kanäle, die offline sind, letzte Meldungen und die npub des Bots.
 - **Test-DM senden**: schickt sofort eine Test-Nachricht.
+- **StartOS-Backup (täglich)**: vollständiges StartOS-Backup (z. B. LND mit Wallet und Kanälen) zur eingestellten Uhrzeit.
+- **StartOS-Backup jetzt starten**: startet es sofort.
 - **Kanal-Sicherung (USB)**: an/aus, sofort bei Änderung, tägliche Uhrzeit, welcher USB-Stick, wie viele alte Kopien.
 - **Kanal-Sicherung jetzt speichern**: kopiert sofort auf den Stick.
 

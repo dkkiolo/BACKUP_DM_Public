@@ -24,8 +24,26 @@ for cmd in lsblk mount umount mountpoint sha256sum; do
     command -v "$cmd" >/dev/null || { echo "FEHLER: '$cmd' fehlt auf diesem System."; exit 1; }
 done
 
-# Aus einer frueheren Version: gespeichertes StartOS-Passwort wird nicht mehr gebraucht
-rm -f "$DATA/backup.password" 2>/dev/null || true
+echo "==> StartOS-Passwort (nur fuer das taegliche StartOS-Backup)"
+if [ -s "$DATA/backup.password" ] && [ "${1:-}" != "--neues-passwort" ]; then
+    echo "    vorhanden (zum Aendern: install.sh --neues-passwort)"
+else
+    PW=""
+    if [ -t 0 ]; then
+        read -rsp "    StartOS-Passwort eingeben (leer lassen = kein StartOS-Backup): " PW
+        echo
+    else
+        IFS= read -r PW || true   # nicht interaktiv: aus der Standardeingabe
+    fi
+    if [ -n "$PW" ]; then
+        printf '%s' "$PW" > "$DATA/backup.password"
+        chmod 600 "$DATA/backup.password"
+        echo "    gespeichert"
+    else
+        echo "    kein Passwort - nur die Kanal-Sicherung ist moeglich"
+    fi
+    unset PW
+fi
 
 echo "==> Cron-Job eintragen (jede Minute)"
 ( crontab -l 2>/dev/null | grep -v -e 'lnd-waechter-helfer' -e 'lnd-wachdienst' || true

@@ -2,13 +2,17 @@
 # =====================================================================
 #  LND-Waechter Backup-Helfer
 #  Laeuft jede Minute per Cron direkt auf dem StartOS-Server.
-#  - meldet sich bei der App (host-status.txt) und listet die USB-Sticks
+#  - meldet sich bei der App (host-status.txt), listet USB-Sticks und
+#    StartOS-Backup-Ziele
+#  - startet taeglich (oder auf Knopfdruck) ein StartOS-Backup, z. B. von LND
+#    -> startos-backup-result.txt
 #  - kopiert die Kanal-Sicherung (channel.backup), die die App von LND holt,
-#    auf den USB-Stick: sofort bei jeder Aenderung, taeglich zur eingestellten
-#    Uhrzeit und auf Knopfdruck
-#  - schreibt das Ergebnis zurueck (backup-result.txt); die App schickt die DM
+#    auf den USB-Stick: sofort bei jeder Aenderung, taeglich und auf Knopfdruck
+#    -> backup-result.txt
+#  Die App liest die Ergebnisse und schickt die DMs.
 #
-#  LND wird dabei NICHT gestoppt. Der Helfer braucht kein Passwort.
+#  Das StartOS-Passwort (nur fuer das StartOS-Backup) liegt root-only hier auf
+#  dem Server, nie in der App. Die Kanal-Sicherung braucht kein Passwort.
 #  Sicherheit: Dateien aus der App werden NIE ausgefuehrt oder per "source"
 #  geladen. Jeder Wert wird streng geprueft, bevor er benutzt wird.
 # =====================================================================
@@ -18,9 +22,10 @@ LOG=/var/log/lnd-waechter-helfer.log
 CACHE=/run/lnd-waechter-helfer.volume
 MISS=/run/lnd-waechter-helfer.notfound
 MNT=/mnt/lnd-waechter-usb
+PWFILE=/root/.lnd-waechter-helfer/backup.password
 ORDNER=LND-Kanal-Sicherung
 MARKER=.lnd-waechter-volume
-VERSION=3
+VERSION=4
 FS_OK='^(ext4|ext3|ext2|vfat|exfat|ntfs|ntfs3|btrfs|xfs)$'
 
 # Nur eine Instanz gleichzeitig
@@ -112,19 +117,142 @@ KEEP="$(wert keep)";         [[ "$KEEP" =~ ^[0-9]{1,3}$ ]] && [ "$KEEP" -ge 1 ] 
 REQ="$(grep -oE '"requestedAt" *: *[0-9]+' "$VOL/scbRequest.json" 2>/dev/null | grep -oE '[0-9]+$' | head -n1)"
 [[ "$REQ" =~ ^[0-9]{1,16}$ ]] || REQ=0
 
+S_ENABLED="$(wert sos_enabled)";  [[ "$S_ENABLED" =~ ^(true|false)$ ]] || S_ENABLED=false
+S_ZEIT="$(wert sos_time)";        [[ "$S_ZEIT" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || S_ZEIT=03:30
+S_PAKETE="$(wert sos_packages)";  [[ "$S_PAKETE" =~ ^[a-z0-9,-]{0,300}$ ]] || S_PAKETE=lnd
+S_ZIEL="$(wert sos_target)";      [[ "$S_ZIEL" =~ ^(auto|(disk|cifs)-[A-Za-z0-9/_.:-]{1,100})$ ]] || S_ZIEL=auto
+S_MAXW="$(wert sos_maxwait)";     [[ "$S_MAXW" =~ ^[0-9]{1,4}$ ]] || S_MAXW=120
+S_REQ="$(grep -oE '"requestedAt" *: *[0-9]+' "$VOL/sosRequest.json" 2>/dev/null | grep -oE '[0-9]+$' | head -n1)"
+[[ "$S_REQ" =~ ^[0-9]{1,16}$ ]] || S_REQ=0
+
 # ---------- Lebenszeichen + USB-Sticks -------------------------------
 PARTS="$(usb_partitionen)"
 USB="$(printf '%s\n' "$PARTS" | awk -F'|' 'NF==5 { printf "%s|%s|%s|%s;", $2, $3, $4, $5 }')"
-schreibe host-status.txt "lastseen=$(date +%s)
+ZIELE="$(sed -n 's/^targets=//p' "$VOL/host-status.txt" 2>/dev/null | head -n1)"
+ZIELE_ZEIT="$(sed -n 's/^targets_at=//p' "$VOL/host-status.txt" 2>/dev/null | head -n1)"
+[[ "$ZIELE_ZEIT" =~ ^[0-9]+$ ]] || ZIELE_ZEIT=0
+if [ $(( $(date +%s) - ZIELE_ZEIT )) -ge 600 ]; then
+    ZIELE="$(start-cli backup target list 2>/dev/null | grep -oE '(disk|cifs)-[^[:space:]",]+' | sort -u | tr '\n' ' ')"
+    ZIELE_ZEIT=$(date +%s)
+fi
+PW_DA=no; [ -s "$PWFILE" ] && PW_DA=yes
+lebenszeichen() {
+    schreibe host-status.txt "lastseen=$(date +%s)
 version=$VERSION
-usb=$USB"
+usb=$USB
+targets=$ZIELE
+targets_at=$ZIELE_ZEIT
+password=$PW_DA"
+}
+lebenszeichen
 
-[ "$ENABLED" = true ] || exit 0
-
-# ---------- Muss kopiert werden? -------------------------------------
 JETZT_S=$(date +%s)
 HEUTE="$(TZ="$TZNAME" date +%F)"
 UHR="$(TZ="$TZNAME" date +%H:%M)"
+minuten_seit() {  # minuten_seit <HH:MM>  - wie lange die Uhrzeit heute her ist
+    local h m
+    h=$((10#${1%:*})); m=$((10#${1#*:}))
+    echo $(( (10#${UHR%:*} * 60 + 10#${UHR#*:}) - (h * 60 + m) ))
+}
+ist_zeit() { [ "$1" != "$HEUTE" ] && [[ "$UHR" > "$2" || "$UHR" == "$2" ]]; }  # ist_zeit <letzter_tag> <HH:MM>
+
+# =====================================================================
+#  Teil 1: StartOS-Backup (taeglich / auf Knopfdruck)
+# =====================================================================
+startos_backup() {
+    local LETZTER_TAG LETZTE_ANFRAGE GRUND ID TAG ANFRAGE ZIEL_ID LISTE OUT ZUSTAND VOR_BACKUP VOR_FEHLER
+    salt() { sed -n "s/^$1=//p" "$VOL/startos-backup-result.txt" 2>/dev/null | head -n1 | tr -d '\r'; }
+    LETZTER_TAG="$(salt day)"
+    LETZTE_ANFRAGE="$(salt request)"; [[ "$LETZTE_ANFRAGE" =~ ^[0-9]+$ ]] || LETZTE_ANFRAGE=0
+
+    GRUND=""
+    if [ "$S_REQ" != "0" ] && [ "$S_REQ" != "$LETZTE_ANFRAGE" ] && [ $(( JETZT_S - S_REQ / 1000 )) -lt 86400 ]; then
+        GRUND=manuell
+    elif [ "$S_ENABLED" = true ] && ist_zeit "$LETZTER_TAG" "$S_ZEIT" && [ "$(minuten_seit "$S_ZEIT")" -lt 180 ]; then
+        # nachgeholt nur in den 3 Stunden danach, damit LND nicht tagsueber stoppt
+        GRUND=zeitplan
+    fi
+    [ -n "$GRUND" ] || return 1
+
+    ID=$(date +%s)
+    TAG="$LETZTER_TAG";        [ "$GRUND" = zeitplan ] && TAG="$HEUTE"
+    ANFRAGE="$LETZTE_ANFRAGE"; [ "$GRUND" = manuell ] && ANFRAGE="$S_REQ"
+    ZIEL_ID=""
+
+    sergebnis() {  # sergebnis <running|ok|error|unclear> <nachricht>
+        local fertig=""
+        [ "$1" != running ] && fertig="$(date +%s)"
+        schreibe startos-backup-result.txt "id=$ID
+state=$1
+reason=$GRUND
+request=$ANFRAGE
+day=$TAG
+packages=$S_PAKETE
+target=$ZIEL_ID
+minutes=$(( ($(date +%s) - ID) / 60 ))
+finished=$fertig
+message=$(printf '%s' "$2" | einzeilig)"
+        log "[StartOS-Backup $1] ($GRUND) $2"
+    }
+
+    log "StartOS-Backup startet ($GRUND) - Dienste: ${S_PAKETE:-alle}, Ziel: $S_ZIEL"
+    sergebnis running "StartOS-Backup laeuft"
+
+    if [ ! -s "$PWFILE" ]; then
+        sergebnis error "Das StartOS-Passwort ist auf dem Server nicht hinterlegt. Bitte den Helfer neu installieren (siehe Anleitung)."
+        return 0
+    fi
+
+    LISTE="$(start-cli backup target list 2>&1)"
+    if [ "$S_ZIEL" = auto ]; then
+        ZIEL_ID="$(printf '%s\n' "$LISTE" | grep -oE 'disk-[^[:space:]",]+' | head -n1)"
+    else
+        ZIEL_ID="$S_ZIEL"
+        printf '%s\n' "$LISTE" | grep -qF -- "$ZIEL_ID" || ZIEL_ID=""
+    fi
+    if [ -z "$ZIEL_ID" ]; then
+        sergebnis error "Kein Backup-Ziel gefunden. Steckt der USB-Stick im Server?"
+        return 0
+    fi
+
+    zaehle() { start-cli notification list 2>/dev/null | grep -oiE "$1" | wc -l; }
+    VOR_BACKUP=$(zaehle 'backup')
+    VOR_FEHLER=$(zaehle 'fail|error|fehl')
+
+    local ARGS=(backup create "$ZIEL_ID" "$(cat "$PWFILE")")
+    [ -n "$S_PAKETE" ] && ARGS+=(--package-ids "$S_PAKETE")
+    if ! OUT="$(start-cli "${ARGS[@]}" 2>&1)"; then
+        sergebnis error "StartOS hat das Backup abgelehnt: $(printf '%s' "$OUT" | tail -n 3)"
+        return 0
+    fi
+    log "start-cli: $(printf '%s' "$OUT" | einzeilig)"
+
+    # StartOS meldet das Ergebnis als Benachrichtigung - darauf warten
+    ZUSTAND=""
+    while [ $(( $(date +%s) - ID )) -lt $(( S_MAXW * 60 )) ]; do
+        sleep 60
+        lebenszeichen
+        if [ "$(zaehle 'fail|error|fehl')" -gt "$VOR_FEHLER" ]; then ZUSTAND=error; break; fi
+        if [ "$(zaehle 'backup')" -gt "$VOR_BACKUP" ];         then ZUSTAND=ok;    break; fi
+    done
+    case "$ZUSTAND" in
+        ok)    sergebnis ok "StartOS-Backup auf $ZIEL_ID abgeschlossen" ;;
+        error) sergebnis error "StartOS meldet einen Fehler - Details unter StartOS > Benachrichtigungen" ;;
+        *)     sergebnis unclear "Nach $S_MAXW Minuten keine Meldung von StartOS - bitte unter StartOS > Benachrichtigungen nachsehen" ;;
+    esac
+    lebenszeichen
+    return 0
+}
+
+# Ein StartOS-Backup hat Vorrang; danach ist dieser Lauf fertig
+if startos_backup; then exit 0; fi
+
+# =====================================================================
+#  Teil 2: Kanal-Sicherung (channel.backup) auf den USB-Stick
+# =====================================================================
+[ "$ENABLED" = true ] || exit 0
+
+# ---------- Muss kopiert werden? -------------------------------------
 LETZTER_TAG="$(alt day)"
 LETZTE_ANFRAGE="$(alt request)"; [[ "$LETZTE_ANFRAGE" =~ ^[0-9]+$ ]] || LETZTE_ANFRAGE=0
 LETZTER_HASH="$(alt hash)"
@@ -136,7 +264,7 @@ HASH=""
 GRUND=""
 if [ "$REQ" != "0" ] && [ "$REQ" != "$LETZTE_ANFRAGE" ] && [ $(( JETZT_S - REQ / 1000 )) -lt 86400 ]; then
     GRUND=manuell
-elif [ "$LETZTER_TAG" != "$HEUTE" ] && [[ "$UHR" > "$ZEIT" || "$UHR" == "$ZEIT" ]]; then
+elif ist_zeit "$LETZTER_TAG" "$ZEIT"; then
     # taeglich - auch nachgeholt, falls der Server zur Uhrzeit aus war
     GRUND=zeitplan
 elif [ "$ONCHANGE" = true ] && [ -n "$HASH" ] && [ "$HASH" != "$LETZTER_HASH" ] && [ "$HASH" != "$FEHL_HASH" ]; then

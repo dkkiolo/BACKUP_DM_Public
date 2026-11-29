@@ -35,6 +35,22 @@ const shape = z.looseObject({
     .catch('auto'),
   scbKeep: z.number().int().min(1).max(365).catch(30),
 
+  // Daily full StartOS backup (e.g. LND), started by server-helfer/
+  sosEnabled: z.boolean().catch(false),
+  sosTime: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+    .catch('03:30'),
+  sosAll: z.boolean().catch(false),
+  sosPackages: z
+    .array(z.string().regex(/^[a-z0-9-]+$/))
+    .catch(['lnd']),
+  sosTarget: z
+    .string()
+    .regex(/^(auto|(disk|cifs)-[A-Za-z0-9/_.:-]{1,100})$/)
+    .catch('auto'),
+  sosMaxWaitMinutes: z.number().int().min(10).max(1440).catch(120),
+
   // Manual quiet window (e.g. while a StartOS backup stops LND)
   quietEnabled: z.boolean().catch(false),
   quietStart: z
