@@ -32,6 +32,12 @@ In der App unter **Status anzeigen** steht dann „Backup-Helfer: ✅ aktiv“, 
 
 **Nach einem StartOS-Update** kann der Helfer weg sein. Dann schickt dir die App eine DM, und du wiederholst Schritt 1–3.
 
+## Speicherplatz
+
+Der Helfer misst den freien Platz auf dem Stick (beim Kopieren und sonst stündlich). Die App zeigt ihn in jeder Backup-DM, im Tagesbericht und unter **Status anzeigen**. Fällt er unter 3 GB bzw. 10 %, bekommst du eine Warnung.
+
+Wird der Stick voll, löscht der Helfer **nur seine eigenen** alten Kanal-Sicherungen (älteste zuerst, die neuesten 3 bleiben immer). Das StartOS-Backup gibt es auf dem Stick nur einmal, es wird bei jedem Lauf aktualisiert. Fremde Ordner, z. B. alte `EmbassyBackups` von StartOS 0.3, fasst der Helfer nie an. Die kannst du selbst löschen, wenn du Platz brauchst.
+
 ## Was liegt auf dem Stick?
 Im Ordner `LND-Kanal-Sicherung`:
 - `channel.backup`: immer die neueste Sicherung

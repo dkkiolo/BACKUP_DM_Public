@@ -214,6 +214,27 @@ const HOST_CONF = 'backup-host.conf'
 const HOST_STATUS = 'host-status.txt'
 const BACKUP_RESULT = 'backup-result.txt'
 const SOS_RESULT = 'startos-backup-result.txt'
+const LOW_SPACE_MIN_B = 3 * 1024 ** 3 // warn below 3 GB free ...
+const LOW_SPACE_PCT = 10 // ... or below 10 %
+
+const gb = (b) => `${(b / 1024 ** 3).toLocaleString('de-DE', { maximumFractionDigits: 1 })} GB`
+
+// "💽 USB-Stick SANDISK: 31,2 GB frei von 57,7 GB" - or null when unknown
+function usbLine() {
+  const free = Number(status.usbFree)
+  const total = Number(status.usbTotal)
+  if (!(total > 0) || !(free >= 0)) return null
+  const pct = Math.round((free / total) * 100)
+  const low = isLowSpace()
+  return `${low ? '⚠️' : '💽'} USB-Stick${status.usbName ? ` ${status.usbName}` : ''}: ${gb(free)} frei von ${gb(total)} (${pct} %)${low ? ' – wird knapp!' : ''}`
+}
+
+function isLowSpace() {
+  const free = Number(status.usbFree)
+  const total = Number(status.usbTotal)
+  if (!(total > 0) || !(free >= 0)) return false
+  return free < Math.max(LOW_SPACE_MIN_B, (total * LOW_SPACE_PCT) / 100)
+}
 const AFTER_SOS_PAUSE_S = 10 * 60
 const SCB_DIR = 'kanal-sicherung'
 const HELPER_STALE_S = 15 * 60
@@ -327,6 +348,23 @@ async function pollHelper() {
     .filter((d) => /^[A-Za-z0-9-]{1,64}$/.test(d.uuid))
 
   status.helperHasPassword = host?.password === 'yes'
+  if (/^[0-9]+$/.test(host?.usb_total || '') && /^[0-9]+$/.test(host?.usb_free || '')) {
+    status.usbTotal = Number(host.usb_total)
+    status.usbFree = Number(host.usb_free)
+    status.usbName = String(host.usb_name || '').slice(0, 40)
+    status.usbAt = Number(host.usb_at) ? fmt(new Date(Number(host.usb_at) * 1000)) : ''
+  }
+
+  // Warn once when the stick runs low, again after it had recovered
+  if (isLowSpace() && !state.lowSpaceAlerted) {
+    state.lowSpaceAlerted = true
+    addEvent('USB-Stick wird voll')
+    await notify(
+      `${lightningLine()}\n${usbLine()}\nAlte Kanal-Sicherungen räumt der Helfer selbst auf. Mehr Platz schaffst du z. B. durch Löschen des alten Ordners „EmbassyBackups“ (Backups von StartOS 0.3, die 0.4 nicht mehr einspielen kann).`,
+    )
+  } else if (!isLowSpace() && state.lowSpaceAlerted && Number(status.usbTotal) > 0) {
+    state.lowSpaceAlerted = false
+  }
   status.sosTargets = String(host?.targets || '')
     .split(/\s+/)
     .filter((t) => /^(disk|cifs)-/.test(t))
@@ -360,7 +398,8 @@ async function pollHelper() {
         : sos.state === 'error'
           ? `❌ StartOS-Backup FEHLGESCHLAGEN (${what}, ${why})\n${sos.message || 'Details: StartOS > Benachrichtigungen'}`
           : `⚠️ StartOS-Backup: Ergebnis unklar (${what}, ${why})\n${sos.message || 'Bitte unter StartOS > Benachrichtigungen nachsehen.'}`
-    await notify(`${lightningLine()}\n${text}\nDie Kanal-Prüfung läuft in ca. 10 Minuten wieder an.`)
+    const usb = usbLine()
+    await notify(`${lightningLine()}\n${text}${usb ? `\n${usb}` : ''}\nDie Kanal-Prüfung läuft in ca. 10 Minuten wieder an.`)
   } else if (sosRunning && String(sosId) !== String(state.lastSosStartSeen || '')) {
     state.lastSosStartSeen = String(sosId)
     addEvent('StartOS-Backup gestartet')
@@ -395,7 +434,8 @@ async function pollHelper() {
       res.state === 'ok'
         ? `💾 Kanal-Sicherung auf USB-Stick: ok (${reasonText(res.reason)}${channels})\nDatei: ${res.file || 'LND-Kanal-Sicherung/channel.backup'}`
         : `❌ Kanal-Sicherung auf USB-Stick FEHLGESCHLAGEN (${reasonText(res.reason)})\n${res.message || 'Details im Log des Backup-Helfers'}`
-    await notify(`${lightningLine()}\n${text}`)
+    const usb = usbLine()
+    await notify(`${lightningLine()}\n${text}${usb ? `\n${usb}` : ''}`)
   }
 
   save()
@@ -589,6 +629,8 @@ function dailyReportText() {
     else lines.push('💾 Kanal-Sicherung auf USB: noch keine')
     if (!status.helperOk) lines.push('⚠️ Backup-Helfer auf dem Server meldet sich nicht')
   }
+  const usb = usbLine()
+  if (usb) lines.push(usb)
   if (status.lastDmError) lines.push(`📨 Letzter DM-Fehler: ${status.lastDmError}`)
   lines.push('', `Letzte Prüfung: ${status.lastCheck || '–'}`)
   return lines.join('\n')

@@ -1,12 +1,12 @@
 import { IMPOSSIBLE, VersionInfo } from '@start9labs/start-sdk'
 
 export const current = VersionInfo.of({
-  version: '1.4.2:1',
+  version: '1.5.0:1',
   releaseNotes: {
     en_US:
-      'LND-Wächter keeps running when LND is stopped and reports it. A new report time applies the same day; new action "Statusbericht jetzt senden". DMs that no relay accepted are queued and resent every minute (up to 3 days).',
+      'Free space on the USB stick in every backup DM, in the daily report and under Status, with a warning when it runs low. With server helper v5: the StartOS backup result is read from the notification level (no more false "failed"), and the oldest channel backups are deleted automatically when the stick is full.',
     de_DE:
-      'LND-Wächter läuft weiter, wenn LND gestoppt wird, und meldet das. Eine neue Uhrzeit für den Statusbericht gilt noch am selben Tag; neue Aktion „Statusbericht jetzt senden“. DMs, die kein Relay angenommen hat, werden zwischengespeichert und jede Minute neu gesendet (bis zu 3 Tage).',
+      'Freier Platz auf dem USB-Stick in jeder Backup-DM, im Tagesbericht und unter Status, mit Warnung wenn er knapp wird. Mit Server-Helfer v5: Das Ergebnis des StartOS-Backups wird aus der Meldung von StartOS gelesen (kein falsches „fehlgeschlagen“ mehr), und bei vollem Stick werden die ältesten Kanal-Sicherungen automatisch gelöscht.',
   },
   migrations: {
     up: async ({ effects }) => {},

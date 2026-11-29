@@ -47,6 +47,10 @@ const shape = z.looseObject({
     )
     .catch([]),
   helperHasPassword: z.boolean().catch(false),
+  usbFree: z.number().catch(-1),
+  usbTotal: z.number().catch(0),
+  usbName: z.string().catch(''),
+  usbAt: z.string().catch(''),
   sosTargets: z.array(z.string()).catch([]),
   sosRunning: z.boolean().catch(false),
   lastSos: z

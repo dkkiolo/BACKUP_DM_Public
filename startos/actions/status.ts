@@ -59,6 +59,13 @@ export const status = sdk.Action.withoutInput(
       }
     }
 
+    if (s.usbTotal > 0 && s.usbFree >= 0) {
+      const gb = (b: number) => `${(b / 1024 ** 3).toLocaleString('de-DE', { maximumFractionDigits: 1 })} GB`
+      lines.push(
+        '',
+        `💽 **USB-Stick${s.usbName ? ` ${s.usbName}` : ''}:** ${gb(s.usbFree)} frei von ${gb(s.usbTotal)} (${Math.round((s.usbFree / s.usbTotal) * 100)} %)${s.usbAt ? ` · gemessen ${s.usbAt}` : ''}`,
+      )
+    }
     lines.push('', '### StartOS-Backup (täglich)', '')
     if (c?.sosEnabled) {
       lines.push(

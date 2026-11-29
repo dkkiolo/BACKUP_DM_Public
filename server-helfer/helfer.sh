@@ -25,7 +25,9 @@ MNT=/mnt/lnd-waechter-usb
 PWFILE=/root/.lnd-waechter-helfer/backup.password
 ORDNER=LND-Kanal-Sicherung
 MARKER=.lnd-waechter-volume
-VERSION=4
+VERSION=5
+MIN_FREI=$((50 * 1024 * 1024))   # unter 50 MB frei: alte Kanal-Sicherungen loeschen
+PLATZ_ALTER=3600                   # freien Platz hoechstens stuendlich messen
 FS_OK='^(ext4|ext3|ext2|vfat|exfat|ntfs|ntfs3|btrfs|xfs)$'
 
 # Nur eine Instanz gleichzeitig
@@ -107,6 +109,20 @@ usb_partitionen() {
     done < <(lsblk -dnpo NAME,TRAN 2>/dev/null)
 }
 
+# StartOS-Benachrichtigungen (JSON, neueste zuerst). Nur Felder der obersten
+# Ebene (4 Leerzeichen Einrueckung) werden gelesen - Woerter wie "error" in
+# "data" oder in Versionshinweisen spielen keine Rolle.
+hoechste_meldung() {
+    start-cli notification list 2>/dev/null | awk '/^    "id": /{ v=$2; gsub(/[^0-9]/,"",v); if (v+0 > m) m = v+0 } END { print m+0 }'
+}
+neue_backup_meldung() {  # neue_backup_meldung <id vorher>  -> "level|message" der neuesten Backup-Meldung
+    start-cli notification list 2>/dev/null | awk -v min="$1" '
+        /^    "id": /      { v=$2; gsub(/[^0-9]/,"",v); id=v+0; lvl=""; ttl="" }
+        /^    "level": /   { lvl=$2; gsub(/[",]/,"",lvl) }
+        /^    "title": /   { ttl=tolower($0) }
+        /^    "message": / { if (id > min && ttl ~ /backup/) { msg=$0; sub(/^    "message": "/,"",msg); sub(/",?$/,"",msg); print lvl "|" msg; exit } }'
+}
+
 # ---------- Einstellungen aus der App (streng geprueft) --------------
 ENABLED="$(wert enabled)";   [[ "$ENABLED" =~ ^(true|false)$ ]] || ENABLED=true
 ONCHANGE="$(wert onchange)"; [[ "$ONCHANGE" =~ ^(true|false)$ ]] || ONCHANGE=true
@@ -136,13 +152,47 @@ if [ $(( $(date +%s) - ZIELE_ZEIT )) -ge 600 ]; then
     ZIELE_ZEIT=$(date +%s)
 fi
 PW_DA=no; [ -s "$PWFILE" ] && PW_DA=yes
+
+# Freier Platz auf dem Stick (gemessen beim Kopieren oder hoechstens stuendlich)
+FREI="$(sed -n 's/^usb_free=//p' "$VOL/host-status.txt" 2>/dev/null | head -n1)";   [[ "$FREI" =~ ^[0-9]+$ ]] || FREI=""
+GESAMT="$(sed -n 's/^usb_total=//p' "$VOL/host-status.txt" 2>/dev/null | head -n1)"; [[ "$GESAMT" =~ ^[0-9]+$ ]] || GESAMT=""
+PLATZ_ZEIT="$(sed -n 's/^usb_at=//p' "$VOL/host-status.txt" 2>/dev/null | head -n1)"; [[ "$PLATZ_ZEIT" =~ ^[0-9]+$ ]] || PLATZ_ZEIT=0
+PLATZ_NAME="$(sed -n 's/^usb_name=//p' "$VOL/host-status.txt" 2>/dev/null | head -n1 | sauber)"
+
+platz_aus_mount() {  # misst den Platz des gerade unter $MNT eingehaengten Sticks
+    local zeile
+    zeile="$(df -B1 --output=size,avail "$MNT" 2>/dev/null | tail -n1)"
+    GESAMT="$(echo "$zeile" | awk '{print $1}')"; FREI="$(echo "$zeile" | awk '{print $2}')"
+    [[ "$GESAMT" =~ ^[0-9]+$ && "$FREI" =~ ^[0-9]+$ ]] || { GESAMT=""; FREI=""; }
+    PLATZ_ZEIT=$(date +%s)
+}
+platz_messen() {  # kurz nur lesend einhaengen, messen, aushaengen
+    local wahl geraet
+    wahl="$(printf '%s\n' "$PARTS" | grep -m1 '|')"
+    # kein freier Stick (fehlt oder gerade von StartOS benutzt): alten Wert behalten
+    [ -n "$wahl" ] || { PLATZ_ZEIT=$(date +%s); return; }
+    geraet="$(printf '%s' "$wahl" | cut -d'|' -f1)"
+    PLATZ_NAME="$(printf '%s' "$wahl" | cut -d'|' -f3)"; [ -n "$PLATZ_NAME" ] || PLATZ_NAME="$geraet"
+    mkdir -p "$MNT"
+    mountpoint -q "$MNT" && return
+    if mount -o ro,noatime "$geraet" "$MNT" 2>/dev/null || mount -t ntfs3 -o ro "$geraet" "$MNT" 2>/dev/null; then
+        platz_aus_mount
+        umount "$MNT" 2>/dev/null || umount -l "$MNT" 2>/dev/null
+    fi
+}
+if [ $(( $(date +%s) - PLATZ_ZEIT )) -ge $PLATZ_ALTER ]; then platz_messen; fi
+
 lebenszeichen() {
     schreibe host-status.txt "lastseen=$(date +%s)
 version=$VERSION
 usb=$USB
 targets=$ZIELE
 targets_at=$ZIELE_ZEIT
-password=$PW_DA"
+password=$PW_DA
+usb_free=$FREI
+usb_total=$GESAMT
+usb_name=$PLATZ_NAME
+usb_at=$PLATZ_ZEIT"
 }
 lebenszeichen
 
@@ -215,9 +265,8 @@ message=$(printf '%s' "$2" | einzeilig)"
         return 0
     fi
 
-    zaehle() { start-cli notification list 2>/dev/null | grep -oiE "$1" | wc -l; }
-    VOR_BACKUP=$(zaehle 'backup')
-    VOR_FEHLER=$(zaehle 'fail|error|fehl')
+    local VOR_ID ANTWORT STUFE TEXT
+    VOR_ID="$(hoechste_meldung)"
 
     local ARGS=(backup create "$ZIEL_ID" "$(cat "$PWFILE")")
     [ -n "$S_PAKETE" ] && ARGS+=(--package-ids "$S_PAKETE")
@@ -228,17 +277,27 @@ message=$(printf '%s' "$2" | einzeilig)"
     log "start-cli: $(printf '%s' "$OUT" | einzeilig)"
 
     # StartOS meldet das Ergebnis als Benachrichtigung - darauf warten
-    ZUSTAND=""
+    # Auf die NEUE Backup-Meldung von StartOS warten und ihr "level" lesen
+    ZUSTAND=""; TEXT=""
     while [ $(( $(date +%s) - ID )) -lt $(( S_MAXW * 60 )) ]; do
         sleep 60
         lebenszeichen
-        if [ "$(zaehle 'fail|error|fehl')" -gt "$VOR_FEHLER" ]; then ZUSTAND=error; break; fi
-        if [ "$(zaehle 'backup')" -gt "$VOR_BACKUP" ];         then ZUSTAND=ok;    break; fi
+        ANTWORT="$(neue_backup_meldung "$VOR_ID")"
+        [ -n "$ANTWORT" ] || continue
+        STUFE="${ANTWORT%%|*}"; TEXT="${ANTWORT#*|}"
+        case "$STUFE" in
+            success) ZUSTAND=ok ;;
+            error)   ZUSTAND=error ;;
+            *)       ZUSTAND=unclear ;;
+        esac
+        break
     done
+    platz_messen
     case "$ZUSTAND" in
-        ok)    sergebnis ok "StartOS-Backup auf $ZIEL_ID abgeschlossen" ;;
-        error) sergebnis error "StartOS meldet einen Fehler - Details unter StartOS > Benachrichtigungen" ;;
-        *)     sergebnis unclear "Nach $S_MAXW Minuten keine Meldung von StartOS - bitte unter StartOS > Benachrichtigungen nachsehen" ;;
+        ok)      sergebnis ok "StartOS-Backup auf $ZIEL_ID abgeschlossen" ;;
+        error)   sergebnis error "StartOS meldet einen Fehler: ${TEXT:-siehe StartOS > Benachrichtigungen}" ;;
+        unclear) sergebnis unclear "StartOS meldet: ${TEXT:-unklar} - bitte unter StartOS > Benachrichtigungen nachsehen" ;;
+        *)       sergebnis unclear "Nach $S_MAXW Minuten keine Meldung von StartOS - bitte unter StartOS > Benachrichtigungen nachsehen" ;;
     esac
     lebenszeichen
     return 0
@@ -333,6 +392,19 @@ if ! mount -o noatime "$GERAET" "$MNT" 2>/dev/null; then
     fi
 fi
 EINGEHAENGT=1
+PLATZ_NAME="$NAME"
+
+# Platz pruefen - bei Platzmangel die aeltesten Kanal-Sicherungen loeschen
+# (nur eigene Dateien in $ORDNER, die neuesten 3 bleiben immer)
+platz_aus_mount
+GELOESCHT=0
+while [ -n "$FREI" ] && [ "$FREI" -lt "$MIN_FREI" ]; do
+    ALT="$(ls -1 "$MNT/$ORDNER"/channel-*.backup 2>/dev/null | sort | head -n -3 | head -n1)"
+    [ -n "$ALT" ] || break
+    rm -f "$ALT"; GELOESCHT=$((GELOESCHT + 1))
+    platz_aus_mount
+done
+[ "$GELOESCHT" -gt 0 ] && log "Platz knapp: $GELOESCHT alte Kanal-Sicherung(en) geloescht"
 
 # Kopieren und pruefen
 STEMPEL="$(TZ="$TZNAME" date +%Y-%m-%d_%H%M)"
@@ -369,5 +441,8 @@ TXT
 fi
 sync
 DATEI="$ORDNER/channel-$STEMPEL.backup"
+platz_aus_mount
 aushaengen
-ergebnis ok "Auf USB-Stick $NAME gespeichert"
+lebenszeichen
+HINWEIS=""; [ "${GELOESCHT:-0}" -gt 0 ] && HINWEIS=" ($GELOESCHT alte Kanal-Sicherung(en) wegen Platzmangel geloescht)"
+ergebnis ok "Auf USB-Stick $NAME gespeichert$HINWEIS"
