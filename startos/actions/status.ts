@@ -1,0 +1,96 @@
+import { T } from '@start9labs/start-sdk'
+import { configJson } from '../fileModels/config.json'
+import { statusJson } from '../fileModels/status.json'
+import { sdk } from '../sdk'
+
+export const status = sdk.Action.withoutInput(
+  // id
+  'status',
+
+  // metadata
+  async ({ effects }) => ({
+    name: 'Status anzeigen',
+    description:
+      'Zeigt die letzte Prüfung, die Kanäle, die offline sind, und die letzten Meldungen',
+    warning: null,
+    allowedStatuses: 'any',
+    group: null,
+    visibility: 'enabled',
+  }),
+
+  // run
+  async ({ effects }): Promise<T.ActionResult & { version: '1' }> => {
+    const s = await statusJson.read().once()
+    const c = await configJson.read().once()
+
+    if (!s || !s.lastCheck) {
+      return {
+        version: '1' as const,
+        title: 'Status',
+        message:
+          'Es gibt noch keine Prüfung. Starte die App und warte etwa eine Minute.',
+        result: null,
+      }
+    }
+
+    const lines: string[] = []
+    lines.push(`**Letzte Prüfung:** ${s.lastCheck}`)
+    if (s.quiet) lines.push('*Gerade ist Ruhezeit – es wird nicht geprüft.*')
+    lines.push('')
+
+    if (s.lndOk) {
+      lines.push(
+        `**LND${s.alias ? ` (${s.alias})` : ''}:** läuft${s.synced ? '' : ' – aber noch nicht synchron mit der Blockchain'}`,
+      )
+      lines.push(
+        `**Kanäle:** ${s.active} online · ${s.inactive} offline · ${s.pending} ausstehend`,
+      )
+    } else {
+      lines.push(`**LND:** ❌ nicht erreichbar`)
+      if (s.lastError) lines.push(`Fehler: \`${s.lastError}\``)
+    }
+
+    if (s.offline.length) {
+      lines.push('', '### Offline', '', '| Kanal | Kapazität | offline seit |', '|---|---|---|')
+      for (const ch of s.offline) {
+        lines.push(
+          `| ${ch.name} | ${Number(ch.capacity).toLocaleString('de-DE')} sats | ${ch.since} |`,
+        )
+      }
+    }
+
+    lines.push('', '### Nostr', '')
+    lines.push(`**Empfänger:** ${c?.recipientNpub ? c.recipientNpub : '⚠️ noch nicht eingetragen'}`)
+    if (s.lastDm) lines.push(`**Letzte DM:** ${s.lastDm}`)
+    if (s.lastDmError) lines.push(`**Letzter DM-Fehler:** \`${s.lastDmError}\``)
+
+    if (s.events.length) {
+      lines.push('', '### Letzte Meldungen', '')
+      for (const e of s.events.slice(0, 15)) lines.push(`- ${e.time} – ${e.text}`)
+    }
+
+    return {
+      version: '1' as const,
+      title: 'Status',
+      message: lines.join('\n'),
+      result: s.botNpub
+        ? {
+            type: 'group' as const,
+            value: [
+              {
+                type: 'single' as const,
+                name: 'npub des Bots (Absender der DMs)',
+                description:
+                  'Von dieser Adresse kommen die Nachrichten. Folge ihr in deinem Nostr-Client, damit die DMs nicht im Spam landen.',
+                value: s.botNpub,
+                copyable: true,
+                qr: true,
+                masked: false,
+                launchable: false,
+              },
+            ],
+          }
+        : null,
+    }
+  },
+)

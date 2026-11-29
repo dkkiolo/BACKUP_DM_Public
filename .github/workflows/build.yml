@@ -1,0 +1,62 @@
+name: App bauen
+
+on:
+  push:
+    branches: ['main']
+    paths-ignore: ['*.md', 'startos-backup-skript/**']
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [x86, arm]
+    steps:
+      - name: Build-Umgebung einrichten (Node, Docker, QEMU, start-cli)
+        uses: Start9Labs/start-technologies/.github/actions/setup-build-env@master
+
+      - name: Code auschecken
+        uses: actions/checkout@v6
+
+      # Gleicher Signier-Schluessel fuer jede Version, wenn das Secret DEV_KEY
+      # gesetzt ist. Sonst wird fuer diesen Lauf ein neuer erzeugt.
+      - name: Signier-Schluessel
+        env:
+          DEV_KEY: ${{ secrets.DEV_KEY }}
+        run: |
+          mkdir -p ~/.startos .startos
+          if [ -n "$DEV_KEY" ]; then
+            printf '%s\n' "$DEV_KEY" > ~/.startos/id.key.pem
+          else
+            echo "::warning::Kein DEV_KEY-Secret gesetzt - es wird ein neuer Schluessel erzeugt."
+            start-cli init-key
+          fi
+          cp ~/.startos/id.key.pem .startos/build.key.pem
+        shell: bash
+
+      - name: Abhaengigkeiten installieren
+        run: npm install --no-audit --no-fund
+        shell: bash
+
+      - name: s9pk bauen (make ${{ matrix.target }})
+        uses: Start9Labs/start-technologies/.github/actions/build-s9pk@master
+        with:
+          target: ${{ matrix.target }}
+
+      - name: s9pk hochladen
+        uses: Start9Labs/start-technologies/.github/actions/upload-each@master
+        with:
+          pattern: '*.s9pk'
+          archive: false
+          retention-days: 30
