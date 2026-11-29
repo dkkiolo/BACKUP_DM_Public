@@ -51,7 +51,13 @@ Im Ordner `LND-Kanal-Sicherung`:
 - `channel-JJJJ-MM-TT_HHMM.backup`: ältere Stände (Anzahl einstellbar, Standard 30)
 - `LIESMICH.txt`: kurze Erklärung zur Wiederherstellung
 
-Die Datei ist mit deinem LND-Wallet-Schlüssel verschlüsselt und nur zusammen mit deinen **24 Wörtern (Seed)** nutzbar. **Wiederherstellung:** Neues LND mit deinem Seed wiederherstellen und dabei die **neueste** `channel.backup` angeben. Die Kanäle werden dabei geschlossen, dein Guthaben kommt on-chain zurück.
+Die Datei ist mit deinem LND-Wallet-Schlüssel verschlüsselt und nur mit **demselben LND-Wallet** nutzbar.
+
+**Wichtig:** Die LND-App von StartOS kann ein Wallet **nicht** aus den 24 Wörtern neu anlegen. Der Weg zurück auf StartOS ist ein **StartOS-Backup** (System → Backups), das LND samt Seed enthält. Deshalb:
+1. Mach regelmäßig ein **StartOS-Backup** (z. B. monatlich und nach größeren Änderungen) auf den Stick.
+2. Die automatische `channel.backup` hier hält die **Kanäle dazwischen** aktuell.
+
+**Im Ernstfall:** StartOS-Backup wiederherstellen → in LND **Kanäle aus Datei wiederherstellen** mit der **neuesten** `channel.backup` von diesem Stick. So kommen auch Kanäle zurück, die nach dem StartOS-Backup geöffnet wurden. Deren Partner schließen sie, das Guthaben kommt on-chain zurück.
 
 ## Gut zu wissen
 - **Nach einem StartOS-Update:** Ist der Helfer danach weg, schickt dir die App eine DM („Backup-Helfer meldet sich nicht“). Dann Schritt 3 wiederholen.

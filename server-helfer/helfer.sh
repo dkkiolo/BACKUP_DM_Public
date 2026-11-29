@@ -231,10 +231,12 @@ channel-JJJJ-MM-TT_HHMM.backup    = aeltere Staende
 Die Datei ist mit deinem LND-Wallet-Schluessel verschluesselt und nur
 zusammen mit deinen 24 Woertern (Seed) nutzbar.
 
-Wiederherstellung: Neues LND mit deinem Seed wiederherstellen und dabei
-die NEUESTE channel.backup angeben. LND bittet dann alle Kanal-Partner,
-die Kanaele zu schliessen; dein Guthaben kommt on-chain zurueck.
-Die Kanaele selbst werden dabei geschlossen, nicht fortgesetzt.
+Wiederherstellung auf StartOS: zuerst das letzte StartOS-Backup
+wiederherstellen (es enthaelt LND samt Seed). Danach in LND die Aktion
+"Kanaele aus Datei wiederherstellen" mit der NEUESTEN channel.backup von
+hier ausfuehren - so kommen auch Kanaele zurueck, die nach dem
+StartOS-Backup geoeffnet wurden. Deren Partner schliessen sie dann, das
+Guthaben kommt on-chain zurueck.
 TXT
 fi
 sync
